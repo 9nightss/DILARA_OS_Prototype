@@ -1884,7 +1884,7 @@ class DilaraApp:
         except OSError as exc: messagebox.showerror("DILARA", str(exc))
 
     def launch_kod8_side_app(self):
-        ui_path = APP_DIR / "KOD8_ENC" / "kod8_ui.py"
+        ui_path = APP_DIR / "KOD8_ENC" / "kod8.py"
         if not ui_path.is_file():
             messagebox.showerror("KOD8", f"KOD8 side app not found:\n{ui_path}")
             return

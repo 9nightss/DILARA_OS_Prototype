@@ -2,12 +2,12 @@
   "version": 1,
   "users": {
     "9night": {
-      "salt": "92d019c6cefdf2ad92268c9479b3e3bf",
-      "verifier": "5229d47341af2cd0fd6c0ebbe2bfc198ae5ee49fd137a4a852f20e911b76c1b3",
+      "salt": "d81523e8b4bc1e300e2c1f9aa0eeec97",
+      "verifier": "390d91825f158488de8ed67158c8783ee97a16658496286d023d0f040b7975cf",
       "iterations": 310000,
       "role": "admin",
       "enabled": true,
-      "vault_id": "667c0a8e00d3dcf99a38cd9419642d13"
+      "vault_id": "75a34a66849e7dc2d8b81b9beab89014"
     }
   }
 }
