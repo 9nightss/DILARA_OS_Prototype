@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "windows": {
+    "KOD8": [
+      50,
+      35,
+      560,
+      360
+    ]
+  },
+  "wallpaper": {
+    "color": "#090d13",
+    "path": null
+  },
+  "stack_keys": []
+}

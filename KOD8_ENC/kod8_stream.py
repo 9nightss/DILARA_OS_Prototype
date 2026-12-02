@@ -1,450 +1,265 @@
-"""KOD8 Stream v2: bounded-memory binary-file processing.
+#!/usr/bin/env python3
+# =============================================================================
+# KOD8 STREAM  —  chunked AES-256-GCM container for large files (GB-TB scale)
+# =============================================================================
+# Why this exists (and why it's a separate format, not a patch to kod8_engine):
+#
+#   kod8_engine.run_kod8_pipeline() operates on a single Python `str`/`bytes`
+#   object from end to end. Every one of its 8 steps builds a brand-new
+#   full-size copy (pure-Python per-byte loops for the XOR/shift ops, plus a
+#   whole-string reverse and a base64 encode/decode). For a 1GB file that's
+#   already ~8-10x the file size in peak RAM, and the per-byte Python loops
+#   mean the CPU time scales the same way: this is not just a memory problem,
+#   it would not finish in any reasonable time at TB scale even with
+#   unlimited RAM. Reading the file in chunks and feeding the *same* pipeline
+#   chunk-by-chunk wouldn't fix that - the bottleneck is the per-byte Python
+#   loop, not the read() call.
+#
+#   So large files get a different, real cryptographic primitive:
+#   AES-256-GCM (via the `cryptography` package, which calls into OpenSSL -
+#   hardware-accelerated, not a Python loop), applied independently to each
+#   fixed-size chunk, streamed straight from the input file to the output
+#   file. Peak memory is O(chunk_size) regardless of file size. Throughput is
+#   OpenSSL's, not Python's.
+#
+#   Key handling deliberately reuses the same legacy seed the rest of the
+#   project already shares (KOD8_KEY / the CHAOS password / "86247931"), the
+#   same way ncia_cipher.py did: it is NOT treated as a real secret (the seed
+#   is public in source), it is run through HKDF-SHA256 with a *per-file*
+#   random salt stored in the container header, so every file still gets an
+#   independent derived key even though the seed itself gives no real
+#   confidentiality. This keeps all KOD8 subsystems on one shared root value,
+#   per standing project constraint, without pretending that's a strong key.
+#
+# Container format (all integers big-endian):
+#   magic        4 bytes   b"KD8S"
+#   version      1 byte    0x01
+#   salt         16 bytes  random, unique per file, used as HKDF salt
+#   nonce_prefix 4 bytes   random, unique per file
+#   chunk_size   4 bytes   plaintext bytes per chunk (last chunk may be short)
+#   ---- then a sequence of frames until EOF ----
+#   frame:
+#     length     4 bytes   length of (ciphertext || 16-byte GCM tag)
+#     payload    <length>  ciphertext || tag
+#
+# Per-chunk nonce = nonce_prefix (4 bytes) || chunk_index (8 bytes) = 12 bytes.
+# The nonce prefix is random per file and the counter never repeats within a
+# file, so no (key, nonce) pair is ever reused - required for GCM safety.
+#
+# Per-chunk AAD = magic || version || chunk_index (8 bytes) || is_last (1 byte)
+# Binding the chunk index and an end-of-stream flag into the authenticated
+# data means a tampered/reordered/truncated/duplicated/extended ciphertext
+# stream fails decryption instead of silently producing wrong output -
+# GCM's own tag only proves a chunk wasn't altered, not that it's in the
+# right place or that the stream wasn't cut short, so that has to be added
+# explicitly.
+#
+# This also sidesteps AES-GCM's own per-invocation data limit (NIST SP
+# 800-38D recommends capping a single (key, nonce) encryption at ~64GB of
+# plaintext): because every chunk is its own GCM invocation with its own
+# nonce, a multi-TB file is just many small invocations, never one giant one.
+# =============================================================================
 
-This is an independent engine. It does not alter or replace the legacy KOD8
-pipeline. The active binary-file node path is represented as:
-    Node 8 -> Node 6 -> Node 2 -> Node 4 -> Node 7 -> Node 9 -> Node 3
-Node 1 is bypassed for binary files, matching the current kod8.py behavior.
-Nodes 5 (Base32) and 10 (Affine) are intentionally not active.
-
-Production encryption/decryption requires a real ML-KEM-768 provider. The
-included OQS adapter uses liboqs-python when installed; tests may inject a
-non-production fake provider. No placeholder KEM behavior is provided.
-"""
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
 import os
-import shutil
 import struct
-import tempfile
-import zlib
 from dataclasses import dataclass
-from pathlib import Path
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Callable, Optional
 
-from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives import hashes
 
-MAGIC = b"K8S2"
-FORMAT_VERSION = 2
-HEADER_PREFIX = struct.Struct(">4sI")
-RECORD_PREFIX = struct.Struct(">II")  # chunk index, plaintext length
-DIGEST_SIZE = hashlib.sha512().digest_size
-HMAC_SIZE = hashlib.sha384().digest_size
-DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024
-MAX_CHUNK_SIZE = 64 * 1024 * 1024
-MAX_HEADER_SIZE = 1024 * 1024
-HKDF_INFO = b"KOD8-NCIA-COMPLIANT-PIPELINE/STREAM-V2"
-ACTIVE_NODES = [8, 6, 2, 4, 7, 9, 3, 1]
+MAGIC = b"KD8S"
+VERSION = 1
+
+DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MiB: small enough to bound RAM,
+                                        # large enough to keep per-chunk
+                                        # overhead (frame length prefix, GCM
+                                        # tag, nonce/AAD setup) negligible.
+
+_SALT_LEN = 16
+_NONCE_PREFIX_LEN = 4
+_TAG_LEN = 16
+_HEADER_LEN = len(MAGIC) + 1 + _SALT_LEN + _NONCE_PREFIX_LEN + 4
+
+# Large-file threshold: files at or below this size keep using the existing
+# kod8_engine text pipeline (untouched - it already works, and small text is
+# meant to stay human-pasteable/ciphertext-in-a-box). Anything bigger is
+# routed through this streaming format instead of being force-fit into the
+# string pipeline.
+LARGE_FILE_THRESHOLD = 64 * 1024 * 1024  # 64 MiB
+
+# Same shared legacy seed used across KOD8_KEY / CHAOS / ncia_cipher.py.
+# Not a real secret on its own - see module docstring above.
+_LEGACY_SEED = b"86247931"
 
 
-class KEMProvider(Protocol):
-    algorithm: str
-
-    def encapsulate(self, public_key: bytes) -> tuple[bytes, bytes]: ...
-    def decapsulate(self, ciphertext: bytes, private_key: bytes) -> bytes: ...
-
-
-class OQSKEM768:
-    """ML-KEM-768 adapter for liboqs-python (package import name: oqs)."""
-    algorithm = "ML-KEM-768"
-
-    @staticmethod
-    def _module():
-        try:
-            import oqs  # type: ignore
-        except ImportError as exc:
-            raise RuntimeError(
-                "ML-KEM-768 provider unavailable. Install/configure liboqs-python; "
-                "KOD8 will not substitute a placeholder key wrapper."
-            ) from exc
-        return oqs
-
-    def encapsulate(self, public_key: bytes) -> tuple[bytes, bytes]:
-        oqs = self._module()
-        with oqs.KeyEncapsulation(self.algorithm) as kem:
-            ciphertext, shared_secret = kem.encap_secret(public_key)
-        return bytes(ciphertext), bytes(shared_secret)
-
-    def decapsulate(self, ciphertext: bytes, private_key: bytes) -> bytes:
-        oqs = self._module()
-        with oqs.KeyEncapsulation(self.algorithm, secret_key=private_key) as kem:
-            return bytes(kem.decap_secret(ciphertext))
+class Kod8StreamError(Exception):
+    """Raised for malformed containers, wrong keys, or tampered ciphertext."""
 
 
 @dataclass(frozen=True)
-class StreamResult:
-    input_bytes: int
-    output_bytes: int
-    chunks: int
-    compressed: bool
-    format_version: int = FORMAT_VERSION
+class StreamHeader:
+    version: int
+    salt: bytes
+    nonce_prefix: bytes
+    chunk_size: int
 
 
-def _derive_keys(shared_secret: bytes, salt: bytes) -> tuple[bytes, bytes]:
-    material = HKDF(
-        algorithm=hashes.SHA384(), length=32 + 48, salt=salt, info=HKDF_INFO
-    ).derive(shared_secret)
-    return material[:32], material[32:]
+def _derive_key(salt: bytes, seed: bytes = _LEGACY_SEED) -> bytes:
+    """HKDF-SHA256(seed, salt) -> 32-byte AES-256 key. Per-file salt means
+    every encrypted file gets an independent key even though the seed is
+    shared and public."""
+    hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt,
+                info=b"KOD8-STREAM-v1")
+    return hkdf.derive(seed)
 
 
-def _write_compressed(source: Path, target: Path, enabled: bool,
-                      io_size: int = DEFAULT_CHUNK_SIZE) -> int:
-    total = 0
-    if not enabled:
-        with source.open("rb") as src, target.open("wb") as dst:
-            while True:
-                block = src.read(io_size)
-                if not block:
-                    break
-                dst.write(block)
-                total += len(block)
-        return total
+def _write_header(out: BinaryIO, salt: bytes, nonce_prefix: bytes,
+                   chunk_size: int) -> None:
+    out.write(MAGIC)
+    out.write(bytes([VERSION]))
+    out.write(salt)
+    out.write(nonce_prefix)
+    out.write(struct.pack(">I", chunk_size))
 
-    compressor = zlib.compressobj(level=9)
-    with source.open("rb") as src, target.open("wb") as dst:
+
+def _read_header(inp: BinaryIO) -> StreamHeader:
+    blob = inp.read(_HEADER_LEN)
+    if len(blob) != _HEADER_LEN:
+        raise Kod8StreamError("Not a KOD8 stream container (header too short).")
+    magic = blob[:4]
+    if magic != MAGIC:
+        raise Kod8StreamError("Not a KOD8 stream container (bad magic).")
+    version = blob[4]
+    if version != VERSION:
+        raise Kod8StreamError(f"Unsupported KOD8 stream version {version}.")
+    off = 5
+    salt = blob[off:off + _SALT_LEN]; off += _SALT_LEN
+    nonce_prefix = blob[off:off + _NONCE_PREFIX_LEN]; off += _NONCE_PREFIX_LEN
+    chunk_size = struct.unpack(">I", blob[off:off + 4])[0]
+    if chunk_size <= 0 or chunk_size > 256 * 1024 * 1024:
+        raise Kod8StreamError(f"Implausible chunk size in header: {chunk_size}.")
+    return StreamHeader(version=version, salt=salt, nonce_prefix=nonce_prefix,
+                         chunk_size=chunk_size)
+
+
+def _chunk_nonce(nonce_prefix: bytes, chunk_index: int) -> bytes:
+    return nonce_prefix + struct.pack(">Q", chunk_index)
+
+
+def _chunk_aad(chunk_index: int, is_last: bool) -> bytes:
+    return MAGIC + bytes([VERSION]) + struct.pack(">Q", chunk_index) + bytes([1 if is_last else 0])
+
+
+def is_stream_container(path: str) -> bool:
+    """Peek at a file's first bytes to tell whether it's a KOD8 stream
+    container, without reading the rest of it."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(len(MAGIC)) == MAGIC
+    except OSError:
+        return False
+
+
+ProgressCB = Optional[Callable[[int, int], None]]  # (bytes_done, total_bytes) -> None
+
+
+def encrypt_file(src_path: str, dst_path: str, *, seed: bytes = _LEGACY_SEED,
+                  chunk_size: int = DEFAULT_CHUNK_SIZE,
+                  progress_cb: ProgressCB = None) -> None:
+    """Stream-encrypt src_path -> dst_path. Peak memory is O(chunk_size),
+    independent of file size."""
+    salt = os.urandom(_SALT_LEN)
+    nonce_prefix = os.urandom(_NONCE_PREFIX_LEN)
+    key = _derive_key(salt, seed)
+    aesgcm = AESGCM(key)
+
+    total = os.path.getsize(src_path)
+    done = 0
+    with open(src_path, "rb") as inp, open(dst_path, "wb") as out:
+        _write_header(out, salt, nonce_prefix, chunk_size)
+        chunk_index = 0
+        chunk = inp.read(chunk_size)
         while True:
-            block = src.read(io_size)
-            if not block:
+            next_chunk = inp.read(chunk_size)
+            is_last = (len(next_chunk) == 0)
+            nonce = _chunk_nonce(nonce_prefix, chunk_index)
+            aad = _chunk_aad(chunk_index, is_last)
+            ct = aesgcm.encrypt(nonce, chunk, aad)
+            out.write(struct.pack(">I", len(ct)))
+            out.write(ct)
+            done += len(chunk)
+            if progress_cb:
+                progress_cb(done, total)
+            if is_last:
                 break
-            encoded = compressor.compress(block)
-            if encoded:
-                dst.write(encoded)
-                total += len(encoded)
-        tail = compressor.flush()
-        if tail:
-            dst.write(tail)
-            total += len(tail)
-    return total
+            chunk_index += 1
+            chunk = next_chunk
+        # Degenerate case: a zero-byte source file. The loop above always
+        # writes at least one (possibly empty) final chunk, so an empty
+        # input still produces a valid, decryptable empty-payload container.
 
 
-def _copy_and_hash(src: BinaryIO, dst: BinaryIO, length: int,
-                   digest, block_size: int) -> None:
-    remaining = length
-    while remaining:
-        block = src.read(min(block_size, remaining))
-        if not block:
-            raise ValueError("KOD8 Stream: unexpected end of file.")
-        dst.write(block)
-        digest.update(block)
-        remaining -= len(block)
-
-
-def _atomic_temp_path(destination: Path) -> tuple[int, str]:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    return tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".part",
-                            dir=str(destination.parent))
-
-
-def encrypt_file(source_path: str | os.PathLike, output_path: str | os.PathLike,
-                 *, kem_public_key: bytes, kem: KEMProvider | None = None,
-                 cipher_id: str = "CL6", extension: str | None = None,
-                 chunk_size: int = DEFAULT_CHUNK_SIZE) -> StreamResult:
-    """Encrypt a binary file using the v2 stream container.
-
-    Output is written to a sibling temporary file and atomically committed.
-    Node 6 is bypassed for CL4/CL5, matching the existing pipeline.
-    """
-    source, destination = Path(source_path), Path(output_path)
-    if not source.is_file():
-        raise FileNotFoundError(source)
-    if not 1 <= chunk_size <= MAX_CHUNK_SIZE:
-        raise ValueError(f"chunk_size must be between 1 and {MAX_CHUNK_SIZE} bytes")
-    kem = kem or OQSKEM768()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    source_stat = source.stat()
-    original_size = source_stat.st_size
-    compressed = cipher_id not in ("CL4", "CL5")
-    kem_ciphertext, shared_secret = kem.encapsulate(kem_public_key)
-    if not kem_ciphertext or not shared_secret:
-        raise ValueError("KOD8 Stream: KEM provider returned empty key material.")
-
-    salt = os.urandom(16)
-    nonce_prefix = os.urandom(8)
-    aes_key, hmac_key = _derive_keys(shared_secret, salt)
-    temp_dir = tempfile.mkdtemp(prefix="kod8-stream-", dir=str(destination.parent))
-    output_tmp = None
-    try:
-        compressed_path = Path(temp_dir) / "node6.bin"
-        stage_path = Path(temp_dir) / "node4-stage.bin"
-        compressed_size = _write_compressed(source, compressed_path, compressed, chunk_size)
-
-        # Node 4 authenticates the Node 2 encapsulation metadata and Node 6 output.
-        mac = hmac.new(hmac_key, digestmod=hashlib.sha384)
-        mac.update(kem_ciphertext)
-        with compressed_path.open("rb") as src, stage_path.open("wb") as dst:
-            dst.write(b"\x00" * HMAC_SIZE)  # reserve Node 4 prefix
+def decrypt_file(src_path: str, dst_path: str, *, seed: bytes = _LEGACY_SEED,
+                  progress_cb: ProgressCB = None) -> None:
+    """Stream-decrypt src_path -> dst_path. Raises Kod8StreamError on a
+    truncated, reordered, duplicated, or tampered container (wrong key looks
+    the same as tampering: GCM can't tell them apart, by design)."""
+    total = os.path.getsize(src_path)
+    with open(src_path, "rb") as inp:
+        header = _read_header(inp)
+        key = _derive_key(header.salt, seed)
+        aesgcm = AESGCM(key)
+        done = _HEADER_LEN
+        with open(dst_path, "wb") as out:
+            chunk_index = 0
             while True:
-                block = src.read(chunk_size)
-                if not block:
-                    break
-                mac.update(block)
-                dst.write(block)
-            dst.seek(0)
-            dst.write(mac.digest())
-
-        stage_size = HMAC_SIZE + compressed_size
-        chunk_count = (stage_size + chunk_size - 1) // chunk_size
-        if chunk_count > 0xFFFFFFFF:
-            raise ValueError("KOD8 Stream: chunk count exceeds nonce/index capacity.")
-        body_length = stage_size + chunk_count * (RECORD_PREFIX.size + 16)
-        padding_length = 1024 - (body_length % 1024)  # preserve legacy Node 9 rule
-        header = {
-            "version": FORMAT_VERSION,
-            "container": "KOD8-STREAM",
-            "cipher_id": cipher_id,
-            "extension": extension or source.suffix,
-            "binary": True,
-            "nodes": ACTIVE_NODES,
-            "node5_active": False,
-            "node10_active": False,
-            "node2_algorithm": kem.algorithm,
-            "kem_ciphertext": base64.b64encode(kem_ciphertext).decode("ascii"),
-            "salt": base64.b64encode(salt).decode("ascii"),
-            "nonce_prefix": base64.b64encode(nonce_prefix).decode("ascii"),
-            "chunk_size": chunk_size,
-            "chunk_count": chunk_count,
-            "original_size": original_size,
-            "compressed_size": compressed_size,
-            "stage_size": stage_size,
-            "body_length": body_length,
-            "padding_length": padding_length,
-            "compression": compressed,
-            "node1_binary_bypass": True,
-        }
-        header_bytes = json.dumps(header, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        if len(header_bytes) > MAX_HEADER_SIZE:
-            raise ValueError("KOD8 Stream: header exceeds size limit.")
-        header_hash = hashlib.sha256(header_bytes).digest()
-
-        fd, output_tmp = _atomic_temp_path(destination)
-        body_hash = hashlib.sha512()
-        with os.fdopen(fd, "w+b") as out, stage_path.open("rb") as stage:
-            out.write(HEADER_PREFIX.pack(MAGIC, len(header_bytes)))
-            out.write(header_bytes)
-            digest_offset = out.tell()
-            out.write(b"\x00" * DIGEST_SIZE)  # Node 3 digest, backfilled after Node 9
-            aesgcm = AESGCM(aes_key)
-            for index in range(chunk_count):
-                plain = stage.read(chunk_size)
-                if not plain:
-                    raise ValueError("KOD8 Stream: staging file ended unexpectedly.")
-                record = RECORD_PREFIX.pack(index, len(plain))
-                nonce = nonce_prefix + index.to_bytes(4, "big")
-                aad = header_hash + record
-                encrypted = aesgcm.encrypt(nonce, plain, aad)
-                out.write(record)
-                out.write(encrypted)
-                body_hash.update(record)
-                body_hash.update(encrypted)
-            if stage.read(1):
-                raise ValueError("KOD8 Stream: staging file grew unexpectedly.")
-            padding = b"\x80" + b"\x00" * (padding_length - 1)
-            out.write(padding)
-            body_hash.update(padding)
-            end_pos = out.tell()
-            out.seek(digest_offset)
-            out.write(body_hash.digest())
-            out.seek(end_pos)
-            out.flush()
-            os.fsync(out.fileno())
-
-        # Refuse to commit if the source changed while it was being processed.
-        after = source.stat()
-        if (after.st_size, after.st_mtime_ns, after.st_ino) != (
-            source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino
-        ):
-            raise RuntimeError("KOD8 Stream: source file changed during encryption; output discarded.")
-        os.replace(output_tmp, destination)
-        output_tmp = None
-        return StreamResult(original_size, destination.stat().st_size, chunk_count, compressed)
-    finally:
-        if output_tmp and os.path.exists(output_tmp):
-            os.unlink(output_tmp)
-        shutil.rmtree(temp_dir, ignore_errors=True)
-
-
-def _read_exact(stream: BinaryIO, size: int) -> bytes:
-    data = stream.read(size)
-    if len(data) != size:
-        raise ValueError("KOD8 Stream: truncated container.")
-    return data
-
-
-def _validate_header(header: dict) -> None:
-    required = {
-        "version", "container", "cipher_id", "node2_algorithm", "kem_ciphertext",
-        "salt", "nonce_prefix", "chunk_size", "chunk_count", "original_size",
-        "compressed_size", "stage_size", "body_length", "padding_length", "compression",
-    }
-    if not required.issubset(header):
-        raise ValueError("KOD8 Stream: required header field missing.")
-    if header["version"] != FORMAT_VERSION or header["container"] != "KOD8-STREAM":
-        raise ValueError("KOD8 Stream: unsupported container version.")
-    if header["node2_algorithm"] != "ML-KEM-768":
-        raise ValueError("KOD8 Stream: unsupported key encapsulation algorithm.")
-    chunk_size = header["chunk_size"]
-    if not isinstance(chunk_size, int) or not 1 <= chunk_size <= MAX_CHUNK_SIZE:
-        raise ValueError("KOD8 Stream: invalid chunk size.")
-    for key in ("chunk_count", "original_size", "compressed_size", "stage_size", "body_length", "padding_length"):
-        if not isinstance(header[key], int) or header[key] < 0:
-            raise ValueError(f"KOD8 Stream: invalid {key}.")
-    expected_stage = HMAC_SIZE + header["compressed_size"]
-    expected_chunks = (expected_stage + chunk_size - 1) // chunk_size
-    expected_body = expected_stage + expected_chunks * (RECORD_PREFIX.size + 16)
-    expected_padding = 1024 - (expected_body % 1024)
-    if (header["stage_size"], header["chunk_count"], header["body_length"], header["padding_length"]) != (
-        expected_stage, expected_chunks, expected_body, expected_padding
-    ):
-        raise ValueError("KOD8 Stream: inconsistent container lengths.")
-    if expected_chunks > 0xFFFFFFFF:
-        raise ValueError("KOD8 Stream: chunk count exceeds supported limit.")
-
-
-def decrypt_file(source_path: str | os.PathLike, output_path: str | os.PathLike,
-                 *, kem_private_key: bytes, kem: KEMProvider | None = None,
-                 io_size: int = DEFAULT_CHUNK_SIZE) -> StreamResult:
-    """Authenticate and decrypt a KOD8 Stream v2 binary file.
-
-    No plaintext is committed to output_path until all chunk tags, Node 4 HMAC,
-    Node 3 SHA-512, Node 9 framing, and the decompressed length are validated.
-    """
-    source, destination = Path(source_path), Path(output_path)
-    if not source.is_file():
-        raise FileNotFoundError(source)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if io_size <= 0:
-        raise ValueError("io_size must be positive")
-    kem = kem or OQSKEM768()
-    temp_dir = tempfile.mkdtemp(prefix="kod8-stream-dec-", dir=str(destination.parent))
-    output_tmp = None
-    try:
-        with source.open("rb") as container:
-            magic, header_len = HEADER_PREFIX.unpack(_read_exact(container, HEADER_PREFIX.size))
-            if magic != MAGIC or not 1 <= header_len <= MAX_HEADER_SIZE:
-                raise ValueError("KOD8 Stream: invalid magic or header length.")
-            header_bytes = _read_exact(container, header_len)
-            try:
-                header = json.loads(header_bytes.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ValueError("KOD8 Stream: malformed header.") from exc
-            _validate_header(header)
-            expected_digest = _read_exact(container, DIGEST_SIZE)
-            body_and_padding = header["body_length"] + header["padding_length"]
-            expected_file_size = HEADER_PREFIX.size + header_len + DIGEST_SIZE + body_and_padding
-            if source.stat().st_size != expected_file_size:
-                raise ValueError("KOD8 Stream: container size does not match authenticated lengths.")
-            body_path = Path(temp_dir) / "node9-body.bin"
-            digest = hashlib.sha512()
-            with body_path.open("wb") as body_out:
-                _copy_and_hash(container, body_out, body_and_padding, digest, io_size)
-            if container.read(1):
-                raise ValueError("KOD8 Stream: unexpected trailing data.")
-            if not hmac.compare_digest(digest.digest(), expected_digest):
-                raise ValueError("KOD8 Stream: Node 3 SHA-512 integrity check failed.")
-
-        kem_ciphertext = base64.b64decode(header["kem_ciphertext"], validate=True)
-        salt = base64.b64decode(header["salt"], validate=True)
-        nonce_prefix = base64.b64decode(header["nonce_prefix"], validate=True)
-        if len(salt) != 16 or len(nonce_prefix) != 8:
-            raise ValueError("KOD8 Stream: invalid salt or nonce prefix.")
-        shared_secret = kem.decapsulate(kem_ciphertext, kem_private_key)
-        if not shared_secret:
-            raise ValueError("KOD8 Stream: KEM provider returned an empty shared secret.")
-        aes_key, hmac_key = _derive_keys(shared_secret, salt)
-        header_hash = hashlib.sha256(header_bytes).digest()
-        stage_path = Path(temp_dir) / "node4-stage.bin"
-        body_hash_length = header["body_length"]
-        with body_path.open("rb") as body, stage_path.open("wb") as stage:
-            aesgcm = AESGCM(aes_key)
-            stage_written = 0
-            for index in range(header["chunk_count"]):
-                record = _read_exact(body, RECORD_PREFIX.size)
-                record_index, plain_len = RECORD_PREFIX.unpack(record)
-                expected_len = min(header["chunk_size"], header["stage_size"] - stage_written)
-                if record_index != index or plain_len != expected_len or plain_len <= 0:
-                    raise ValueError("KOD8 Stream: chunk sequence or length invalid.")
-                encrypted = _read_exact(body, plain_len + 16)
-                nonce = nonce_prefix + index.to_bytes(4, "big")
-                try:
-                    plain = aesgcm.decrypt(nonce, encrypted, header_hash + record)
-                except Exception as exc:
-                    raise ValueError(f"KOD8 Stream: AES-GCM authentication failed on chunk {index}.") from exc
-                stage.write(plain)
-                stage_written += len(plain)
-            if stage_written != header["stage_size"]:
-                raise ValueError("KOD8 Stream: decrypted stage length mismatch.")
-            padding = _read_exact(body, header["padding_length"])
-            if padding != b"\x80" + b"\x00" * (header["padding_length"] - 1):
-                raise ValueError("KOD8 Stream: Node 9 framing validation failed.")
-            if body.read(1):
-                raise ValueError("KOD8 Stream: unexpected body data.")
-
-        # Node 4: verify HMAC over the Node 2 encapsulation and Node 6 stream.
-        mac = hmac.new(hmac_key, digestmod=hashlib.sha384)
-        mac.update(kem_ciphertext)
-        with stage_path.open("rb") as stage:
-            expected_mac = _read_exact(stage, HMAC_SIZE)
-            while True:
-                block = stage.read(io_size)
-                if not block:
-                    break
-                mac.update(block)
-        if not hmac.compare_digest(mac.digest(), expected_mac):
-            raise ValueError("KOD8 Stream: Node 4 HMAC-SHA-384 verification failed.")
-
-        fd, output_tmp = _atomic_temp_path(destination)
-        written = 0
-        with os.fdopen(fd, "wb") as out, stage_path.open("rb") as stage:
-            stage.seek(HMAC_SIZE)
-            if header["compression"]:
-                decompressor = zlib.decompressobj()
-                expected_size = header["original_size"]
-                while True:
-                    block = stage.read(io_size)
-                    if not block:
+                len_blob = inp.read(4)
+                if len(len_blob) == 0:
+                    raise Kod8StreamError(
+                        "Truncated KOD8 stream container: stream ended before "
+                        "a final chunk was marked complete.")
+                if len(len_blob) != 4:
+                    raise Kod8StreamError("Truncated KOD8 stream container (bad frame length).")
+                frame_len = struct.unpack(">I", len_blob)[0]
+                if frame_len < _TAG_LEN or frame_len > header.chunk_size + _TAG_LEN + 1024:
+                    raise Kod8StreamError("Corrupted KOD8 stream container (implausible frame length).")
+                payload = inp.read(frame_len)
+                if len(payload) != frame_len:
+                    raise Kod8StreamError("Truncated KOD8 stream container (short frame).")
+                done += 4 + frame_len
+                # Try this chunk as a non-final chunk first, then as final;
+                # whichever AAD matches the tag is the truth, since the
+                # sender commits to is_last via the AAD it authenticated.
+                nonce = _chunk_nonce(header.nonce_prefix, chunk_index)
+                plaintext = None
+                is_last = False
+                for candidate_last in (False, True):
+                    try:
+                        plaintext = aesgcm.decrypt(
+                            nonce, payload, _chunk_aad(chunk_index, candidate_last))
+                        is_last = candidate_last
                         break
-                    pending = block
-                    while pending:
-                        # Bound decompression output to the authenticated original size.
-                        allowance = expected_size - written + 1
-                        plain = decompressor.decompress(pending, allowance)
-                        pending = decompressor.unconsumed_tail
-                        if written + len(plain) > expected_size:
-                            raise ValueError("KOD8 Stream: Node 6 output exceeds authenticated original size.")
-                        if plain:
-                            out.write(plain)
-                            written += len(plain)
-                        if pending and not plain and written >= expected_size:
-                            raise ValueError("KOD8 Stream: Node 6 output exceeds authenticated original size.")
-                tail = decompressor.flush(expected_size - written + 1)
-                if written + len(tail) > expected_size:
-                    raise ValueError("KOD8 Stream: Node 6 output exceeds authenticated original size.")
-                if tail:
-                    out.write(tail)
-                    written += len(tail)
-                if not decompressor.eof or decompressor.unused_data:
-                    raise ValueError("KOD8 Stream: Node 6 compressed stream is incomplete or has trailing data.")
-            else:
-                while True:
-                    block = stage.read(io_size)
-                    if not block:
-                        break
-                    out.write(block)
-                    written += len(block)
-            out.flush()
-            os.fsync(out.fileno())
-        if written != header["original_size"]:
-            raise ValueError("KOD8 Stream: restored file size does not match authenticated header.")
-        os.replace(output_tmp, destination)
-        output_tmp = None
-        return StreamResult(written, destination.stat().st_size,
-                            header["chunk_count"], bool(header["compression"]))
-    finally:
-        if output_tmp and os.path.exists(output_tmp):
-            os.unlink(output_tmp)
-        shutil.rmtree(temp_dir, ignore_errors=True)
+                    except Exception:
+                        continue
+                if plaintext is None:
+                    raise Kod8StreamError(
+                        "Decryption failed: wrong key, or the file was "
+                        "truncated, reordered, duplicated, or tampered with.")
+                out.write(plaintext)
+                if progress_cb:
+                    progress_cb(done, total)
+                if is_last:
+                    break
+                chunk_index += 1
+            # If we broke out on a chunk claiming to be last but more bytes
+            # remain in the input, that's extra trailing data stitched onto
+            # a valid container - reject it rather than silently ignoring it.
+            trailing = inp.read(1)
+            if trailing:
+                raise Kod8StreamError(
+                    "Corrupted KOD8 stream container: data follows the "
+                    "final chunk.")

@@ -207,16 +207,20 @@ class DialogBase:
                     "Hello sweetie.",
                     "Hey! Somebody finally remembers I exist.",
                     "Oh hey. Took you long enough.",
-                    "Signal received. What do you need?",
+                    "Greetings sunshine!",
                 ]
             },
             # --- Status ---
             ("how are you", "how r u", "how do you feel", "you ok", "you alright"): {
                 "text": [
-                    "I'm feeling digital and mildly chaotic -- so, pretty normal.",
-                    "You know... hunting the Ultimate Question. You?",
-                    "Running at full capacity. Emotionally ambiguous, as always.",
-                    "Diagnostics nominal. Existential dread: manageable.",
+                    "",
+                    "How am i? You are the one who is gone missing! i been worried about you!",
+                    "", 
+                    "", 
+                    "I missed you..", 
+                    "", 
+                    "",                     
+                    "", 
                 ]
             },
             # --- Identity ---
