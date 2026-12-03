@@ -22,15 +22,6 @@
 #      human cycle is left alive (no point watching the bots finish it).
 #    - Press R to restart after a round ends. Press ESC to quit.
 
-# Playtest A/B (enemy behaviour):
-#    Each round the three AI cycles all use ONE behaviour, drawn at random
-#    (balanced) from: voronoi (original territory bot), rinzler (competitor:
-#    straight until blocked), clu (competitor: taxicab chaser). Nothing on
-#    screen reveals which; every finished round appends a row to
-#    playtest_log.csv - summarise it with analyze_playtest.py.
-#      python tron_lightcycle.py                 # random per round (playtest)
-#      python tron_lightcycle.py --bots voronoi  # force one behaviour
-
 # Icon hook:
 #    Each Player has `icon_path`. If set to a valid image file, it will be
 #    loaded and rotated to face the direction of travel and drawn as the
@@ -43,7 +34,6 @@ import sys
 import random
 import csv
 import os
-from datetime import datetime
 from enum import Enum
 from collections import deque
 
@@ -82,14 +72,6 @@ MAX_NAME_LEN = 8
 LEADERBOARD_SIZE = 10
 LEADERBOARD_EVERY_N_ROUNDS = 3   # show the top-10 board every 3rd end screen
 HIGHSCORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "highscores.csv")
-
-# -- Playtest A/B log -----------------------------------------------------------
-# One row per finished round, appended to playtest_log.csv next to this file
-# (read it with analyze_playtest.py). Contains no names or personal data.
-PLAYTEST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "playtest_log.csv")
-PLAYTEST_FIELDS = ["session", "round", "time", "mode", "condition", "outcome",
-                   "p1_survival_s", "p1_death_cause", "enemies_dead",
-                   "first_enemy_death_s", "score"]
 
 BG_COLOR = (5, 8, 15)
 GRID_COLOR = (20, 28, 40)
@@ -131,8 +113,6 @@ class Player:
         self.trail_order = []                # ordered list, useful for drawing/fx later
         self.alive = True
         self.hit_own_trail = False           # set in step(), read in check_collision()
-        self.death_cause = None              # "border" / "self" / "enemy" once crashed (playtest log)
-        self.death_tick = None               # round tick on which it crashed (playtest log)
         self.icon_path = icon_path
         self.icon_surface = None
         self.load_icon()
@@ -142,9 +122,11 @@ class Player:
 
     # -- icon hook (fill in later) ------------------------------------------
     def load_icon(self):
-        """Attempt to load a directional icon image. Falls back silently
-        to the placeholder triangle if no icon_path is provided or the
-        file can't be loaded. Call this again if you swap icon_path later."""
+        # Attempt to load a directional icon image. 
+        # Falls back silentlyto the placeholder triangle 
+        # if no icon_path is provided or the file can't be loaded. C
+        # all this again if you swap icon_path later
+
         if not self.icon_path:
             return
         try:
@@ -182,26 +164,23 @@ class Player:
         self.trail_order.append(new_pos)
 
     def check_collision(self, others):
-        """`others` = every other cycle in the arena. Cycles that crashed in
-        an earlier tick have already been derezzed (empty trail), so only
-        trails still standing - including ones belonging to cycles that crash
-        in this very tick - count as walls."""
+        # `others` = every other cycle in the arena. Cycles that crashed in
+        # an earlier tick have already been derezzed (empty trail), so only
+        # trails still standing - including ones belonging to cycles that crash
+        # in this very tick - count as walls.
         x, y = self.pos
         # arena bounds
         if x < 0 or x >= GRID_W or y < 0 or y >= GRID_H:
             self.alive = False
-            self.death_cause = "border"
             return
         # own trail
         if self.hit_own_trail:
             self.alive = False
-            self.death_cause = "self"
             return
         # any other cycle's trail (includes their new head, so head-on = both die)
         for other in others:
             if self.pos in other.trail:
                 self.alive = False
-                self.death_cause = "enemy"
                 return
 
     def draw_trail(self, surface):
@@ -221,8 +200,7 @@ class Player:
             pygame.draw.lines(surface, self.color, False, points, core_width)
 
     def derez(self):
-        """Remove this cycle's whole trail from the arena (called once it has
-        crashed). Safe to call repeatedly."""
+        # Remove this cycle's whole trail from the arena (called once it has crashed). Safe to call repeatedly.
         self.trail.clear()
         self.trail_order.clear()
 
@@ -274,7 +252,8 @@ def neighbors(pos, w, h):
 
 
 def bfs_distances(start, blocked, w, h):
-    """Standard single-source BFS distance map over the open grid."""
+    # Standard single-source BFS distance map over the open grid.
+
     dist = {start: 0}
     q = deque([start])
     while q:
@@ -322,10 +301,10 @@ NEIGHBORS = _build_neighbor_table()
 
 
 def build_occupancy_grid(players):
-    """Flat grid with BLOCKED on every cell currently covered by a trail and
-    OPEN everywhere else (crashed cycles' trails are already gone). Built once
-    per tick and shared by all AIs. Out-of-bounds cells (a cycle's head after
-    it leaves the arena) are skipped."""
+    # Flat grid with BLOCKED on every cell currently covered by a trail and
+    # OPEN everywhere else (crashed cycles' trails are already gone). Built once
+    # per tick and shared by all AIs. Out-of-bounds cells (a cycle's head after
+    # it leaves the arena) are skipped.
     grid = [OPEN] * GRID_N
     for p in players:
         for (x, y) in p.trail:
@@ -335,10 +314,10 @@ def build_occupancy_grid(players):
 
 
 def bfs_flat(starts, grid):
-    """Multi-source BFS over a flat occupancy grid. Returns a new list where
-    each reachable cell holds its distance from the NEAREST start. Start cells
-    are seeded directly, so they may sit on BLOCKED cells (a cycle's own head).
-    `grid` itself is not modified."""
+    # Multi-source BFS over a flat occupancy grid. Returns a new list where
+    # each reachable cell holds its distance from the NEAREST start. Start cells
+    # are seeded directly, so they may sit on BLOCKED cells (a cycle's own head).
+    # `grid` itself is not modified.
     dist = grid[:]
     q = list(starts)
     for s in q:
@@ -456,140 +435,12 @@ class AIPlayer(Player):
         self.pending_direction = random.choice(top_choices)
 
 
-# ---------------------------------------------------------------------------
-# Competitor bots, ported for A/B playtesting
-# ---------------------------------------------------------------------------
-# The two behaviours below are ports of the "Rinzler" and "CLU" bots from the
-# competitor's curses lightcycle. Same decide(opponents, grid) interface as
-# AIPlayer, so tick_players()/evaluate_round() treat them as ordinary AIs.
-# What changed in the port (behaviour is otherwise line-for-line the same):
-#   - their (row, col) coordinates became our (x, y); "up" is still y - 1
-#   - "valid cell" = inside the arena and not on a trail (their is_valid)
-#   - a 180-degree reversal is never offered (in their game the cell behind
-#     you is always your own trail, so it was never valid either)
-#   - decisions are made on a simultaneous snapshot instead of after the human
-#     has already moved, and CLU's target is the nearest living HUMAN cycle
-#     (their one human), falling back to the nearest rival if none is left
-_DIRECTION_ORDER = (Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT)
-
-
-class RinzlerAI(AIPlayer):
-    """Competitor 'genmove': keep going straight; only when the next cell is
-    blocked, turn to a random open neighbour. No lookahead at all - it will
-    happily run into dead ends and its own pockets."""
-
-    def _open_moves(self, grid):
-        x, y = self.pos
-        moves = []
-        for d in _DIRECTION_ORDER:
-            if d.is_opposite(self.direction):
-                continue
-            dx, dy = d.value
-            nx, ny = x + dx, y + dy
-            if 0 <= nx < GRID_W and 0 <= ny < GRID_H and grid[ny * GRID_W + nx] != BLOCKED:
-                moves.append(d)
-        return moves
-
-    def decide(self, opponents, grid):
-        if not self.alive:
-            return
-        moves = self._open_moves(grid)
-        if moves:
-            self.pending_direction = self.direction if self.direction in moves else random.choice(moves)
-        else:
-            self.pending_direction = self.direction
-
-
-class CluAI(RinzlerAI):
-    """Competitor 'genmove1': close taxicab distance on the target. Whichever
-    axis has the bigger gap is closed first; if that move is unavailable it
-    falls through to 'keep heading, else random open move' (same quirk as the
-    original - it does not try the other axis). Pure hunter: no territory
-    sense, no dead-end awareness."""
-
-    def _target(self, opponents):
-        living = [o for o in opponents if o.alive and o is not self]
-        humans = [o for o in living if not isinstance(o, AIPlayer)]
-        pool = humans or living
-        if not pool:
-            return None
-        x, y = self.pos
-        return min(pool, key=lambda o: abs(o.pos[0] - x) + abs(o.pos[1] - y))
-
-    def decide(self, opponents, grid):
-        if not self.alive:
-            return
-        moves = self._open_moves(grid)
-        target = self._target(opponents)
-        heading = self.direction
-        if target is not None:
-            x, y = self.pos
-            dy = target.pos[1] - y      # original diff[0] (rows)
-            dx = target.pos[0] - x      # original diff[1] (cols)
-            if abs(dy) > abs(dx):
-                # vertical gap dominates
-                if dy > 0 and heading != Direction.UP:
-                    if Direction.DOWN in moves:
-                        self.pending_direction = Direction.DOWN
-                        return
-                elif dy < 0 and heading != Direction.DOWN:
-                    if Direction.UP in moves:
-                        self.pending_direction = Direction.UP
-                        return
-                else:
-                    # blocked from closing vertically: slide sideways instead
-                    if heading != Direction.LEFT:
-                        if Direction.RIGHT in moves:
-                            self.pending_direction = Direction.RIGHT
-                            return
-                    else:
-                        if Direction.LEFT in moves:
-                            self.pending_direction = Direction.LEFT
-                            return
-            else:
-                # horizontal gap dominates (or tie)
-                if dx > 0 and heading != Direction.LEFT:
-                    if Direction.RIGHT in moves:
-                        self.pending_direction = Direction.RIGHT
-                        return
-                elif dx < 0 and heading != Direction.RIGHT:
-                    if Direction.LEFT in moves:
-                        self.pending_direction = Direction.LEFT
-                        return
-                else:
-                    if heading != Direction.UP:
-                        if Direction.DOWN in moves:
-                            self.pending_direction = Direction.DOWN
-                            return
-                    else:
-                        if Direction.UP in moves:
-                            self.pending_direction = Direction.UP
-                            return
-        if moves:
-            self.pending_direction = heading if heading in moves else random.choice(moves)
-        else:
-            self.pending_direction = heading
-
-
-# Enemy behaviour sets used for A/B testing. Every enemy in a round uses the
-# same behaviour, so a round is one clean condition.
-BOT_CLASSES = {
-    "voronoi": AIPlayer,      # the original territory-scoring bot
-    "rinzler": RinzlerAI,     # competitor: straight until blocked, random turns
-    "clu": CluAI,             # competitor: taxicab chaser
-}
-CONDITIONS = tuple(BOT_CLASSES)
-
-
-def make_players(vs_ai=True, condition="voronoi"):
+def make_players(vs_ai=True):
     """Return the four cycles, one per corner, in this order:
          [0] top-left      P1, human (WASD)
          [1] top-right     P2, AI - or a second human on arrow keys if vs_ai=False
          [2] bottom-right  AI
          [3] bottom-left   AI
-    `condition` picks the behaviour of every AI cycle (see BOT_CLASSES). The
-    cycles' names, colours and spawns are identical for every condition, so
-    nothing on screen tells a playtester which one is active.
     Spawns form a pinwheel (each cycle runs along an edge toward the next
     corner's side), so nobody starts aimed at a neighbor and every cycle gets
     the same layout rotated by 90 degrees - no corner has a built-in edge."""
@@ -611,8 +462,7 @@ def make_players(vs_ai=True, condition="voronoi"):
         },
         icon_path=None,  # e.g. "assets/p1_cycle.png" later
     )
-    bot_class = BOT_CLASSES[condition]
-    p2_class = bot_class if vs_ai else Player
+    p2_class = AIPlayer if vs_ai else Player
     p2 = p2_class(
         name="ISO-2" if vs_ai else "Player 2",
         start_pos=(right, top),
@@ -627,7 +477,7 @@ def make_players(vs_ai=True, condition="voronoi"):
         },
         icon_path=None,  # e.g. "assets/p2_cycle.png" later
     )
-    p3 = bot_class(
+    p3 = AIPlayer(
         name="ISO-3",
         start_pos=(right, bottom),
         start_dir=Direction.LEFT,
@@ -636,7 +486,7 @@ def make_players(vs_ai=True, condition="voronoi"):
         controls={},
         icon_path=None,  # e.g. "assets/p3_cycle.png" later
     )
-    p4 = bot_class(
+    p4 = AIPlayer(
         name="ISO-4",
         start_pos=(left, bottom),
         start_dir=Direction.UP,
@@ -648,11 +498,9 @@ def make_players(vs_ai=True, condition="voronoi"):
     return [p1, p2, p3, p4]
 
 
-def tick_players(players, tick=None):
+def tick_players(players):
     """Advance the whole arena by exactly one tick: AI decisions (all made
-    against the same snapshot, before anyone moves), movement, collisions.
-    `tick` (the round's tick number) is only used to stamp death_tick on
-    cycles that crash this tick, for the playtest log."""
+    against the same snapshot, before anyone moves), movement, collisions."""
     ais = [p for p in players if isinstance(p, AIPlayer) and p.alive]
     if ais:
         grid = build_occupancy_grid(players)
@@ -670,8 +518,6 @@ def tick_players(players, tick=None):
     # order-independent), and only then do the crashed cycles' walls vanish.
     for p in players:
         if not p.alive:
-            if p.death_tick is None:
-                p.death_tick = tick
             p.derez()
 
 
@@ -781,76 +627,7 @@ def draw_leaderboard(surface, scores, font, small_font, y_start):
         row_y += 24
 
 
-class ConditionBag:
-    """Hands out enemy-behaviour conditions in shuffled rounds of the whole
-    set (a 'bag'), so over any N x len(conditions) rounds every condition is
-    played exactly N times - no streaks of luck in the draw - and the same
-    condition never appears twice in a row across a refill."""
-
-    def __init__(self, conditions, rng=None):
-        self.conditions = list(conditions)
-        self.rng = rng or random
-        self.queue = []
-        self.last = None
-
-    def next(self):
-        if not self.queue:
-            self.queue = self.conditions[:]
-            self.rng.shuffle(self.queue)
-            if len(self.queue) > 1 and self.queue[-1] == self.last:
-                self.queue[0], self.queue[-1] = self.queue[-1], self.queue[0]
-        self.last = self.queue.pop()
-        return self.last
-
-
-def playtest_record(players, condition, vs_ai, round_ticks, score):
-    """Summarise a finished round as one log row (minus session/round/time).
-    outcome is from P1's point of view: WIN = last cycle standing, DRAW =
-    everyone crashed together, LOSS = anything else."""
-    p1 = players[0]
-    enemies = players[1:]
-    alive = [p for p in players if p.alive]
-    if len(alive) == 1 and alive[0] is p1:
-        outcome = "WIN"
-    elif not alive:
-        outcome = "DRAW"
-    else:
-        outcome = "LOSS"
-    p1_ticks = p1.death_tick if p1.death_tick is not None else round_ticks
-    enemy_deaths = [e.death_tick for e in enemies if e.death_tick is not None]
-    return {
-        "mode": "solo" if vs_ai else "pvp",
-        "condition": condition,
-        "outcome": outcome,
-        "p1_survival_s": round(p1_ticks / TICK_RATE, 2),
-        "p1_death_cause": p1.death_cause or "",
-        "enemies_dead": sum(1 for e in enemies if not e.alive),
-        "first_enemy_death_s": round(min(enemy_deaths) / TICK_RATE, 2) if enemy_deaths else "",
-        "score": score,
-    }
-
-
-def append_playtest_row(row, path=None):
-    """Append one row, writing the header first if the file is new/empty.
-    Never raises - a failed log write must not interrupt a playtest."""
-    path = path or PLAYTEST_FILE
-    try:
-        new_file = not os.path.exists(path) or os.path.getsize(path) == 0
-        with open(path, "a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=PLAYTEST_FIELDS)
-            if new_file:
-                writer.writeheader()
-            writer.writerow(row)
-    except OSError:
-        pass
-
-
-def main(bots="random"):
-    """bots: "random" (default) = every round uses a randomly drawn enemy
-    behaviour, balanced across voronoi / rinzler / clu and logged for the
-    A/B comparison; or force one of BOT_CLASSES for every round."""
-    if bots != "random" and bots not in BOT_CLASSES:
-        raise ValueError(f"bots must be 'random' or one of {sorted(BOT_CLASSES)}")
+def main():
     pygame.init()
     screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
     pygame.display.set_caption("Tron Light Cycle - Prototype")
@@ -860,14 +637,9 @@ def main(bots="random"):
     background = build_background()
 
     vs_ai = True
-    bag = ConditionBag(CONDITIONS if bots == "random" else (bots,))
-    condition = bag.next()
-    players = make_players(vs_ai, condition)
+    players = make_players(vs_ai)
     game_over = False
     winner_text = ""
-
-    session_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    playtest_round_no = 0
 
     # -- scoring / leaderboard state --
     scores = load_scores()
@@ -894,15 +666,14 @@ def main(bots="random"):
                 if event.key == pygame.K_ESCAPE and not name_entry_active:
                     running = False
                 elif event.key == pygame.K_r and game_over and not name_entry_active:
-                    condition = bag.next()          # a new round draws a new condition
-                    players = make_players(vs_ai, condition)
+                    players = make_players(vs_ai)
                     game_over = False
                     winner_text = ""
                     time_accumulator = 0.0
                     round_ticks = 0
                 elif event.key == pygame.K_t and not name_entry_active:
                     vs_ai = not vs_ai
-                    players = make_players(vs_ai, condition)   # same condition: this is a mode switch, not a new round
+                    players = make_players(vs_ai)
                     game_over = False
                     winner_text = ""
                     time_accumulator = 0.0
@@ -930,7 +701,7 @@ def main(bots="random"):
             while time_accumulator >= tick_interval:
                 time_accumulator -= tick_interval
                 round_ticks += 1
-                tick_players(players, round_ticks)
+                tick_players(players)
 
                 game_over, winner_text = evaluate_round(players)
                 if game_over:
@@ -938,14 +709,6 @@ def main(bots="random"):
                     # long P1 survived (the round ends when the last human dies)
                     elapsed_seconds = round_ticks / TICK_RATE
                     final_score = int(elapsed_seconds) * SCORE_MULTIPLIER
-
-                    # playtest log: one row per finished round (see PLAYTEST_FIELDS)
-                    playtest_round_no += 1
-                    row = playtest_record(players, condition, vs_ai, round_ticks, final_score)
-                    row.update(session=session_id, round=playtest_round_no,
-                               time=datetime.now().isoformat(timespec="seconds"))
-                    append_playtest_row(row)
-
                     round_end_count += 1
                     show_leaderboard_this_round = (round_end_count % LEADERBOARD_EVERY_N_ROUNDS == 0)
                     name_entry_active = True
@@ -1009,10 +772,4 @@ def main(bots="random"):
 
 
 if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description="Tron light cycle - four-cycle free-for-all")
-    parser.add_argument(
-        "--bots", choices=["random"] + sorted(BOT_CLASSES), default="random",
-        help="enemy behaviour: 'random' (default) draws a balanced random one each round "
-             "for A/B playtesting and logs it; or force voronoi / rinzler / clu for every round")
-    main(parser.parse_args().bots)
+    main()
