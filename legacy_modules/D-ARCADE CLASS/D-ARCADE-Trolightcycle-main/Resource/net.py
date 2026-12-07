@@ -3,9 +3,10 @@ and draw what the host reports. Messages are one JSON object per line.
 For trusted home / office networks only: there is no password or encryption."""
 import json, socket
 import pygame
+import discovery
 
 MAX_BUFFER = 4_000_000
-STATE = ("name", "alive", "air", "shield", "boost", "points", "kills", "alive_time", "cooldown")
+STATE = ("name", "alive", "y", "shield", "boost", "points", "kills", "alive_time", "cooldown")
 
 
 class Link:
@@ -83,6 +84,8 @@ def make(t):
             action = next((a for a in names if self.keys[a] == k), None)
             if action:
                 return {"t": "steer", "a": action, "rel": self.relative()}
+            if k == self.keys["jump"]:
+                return {"t": "jump"}
             if pygame.K_1 <= k <= pygame.K_9:
                 return {"t": "use", "i": k - pygame.K_1}
 
@@ -94,12 +97,30 @@ def make(t):
 
     class Host(NetBase):
         def __init__(self, port):
-            self.server = socket.create_server(("", port))
-            self.server.setblocking(False)
+            self.open_server(port)
+            super().__init__()
+
+        def open_server(self, port):
+            server = socket.create_server(("", port))
+            server.setblocking(False)
+            self.server, self.port = server, port
+            self.responder = discovery.Responder()
             self.links, self.seats, self.sent = [], [], []
             self.address = f"{local_ip()}  port {port}"
             self.lobby = True
-            super().__init__()
+
+        @classmethod
+        def enter(cls, game, port):
+            """Turn the running game into a host (from the LAN page)."""
+            before = game.__class__
+            game.__class__ = cls
+            try:
+                game.open_server(port)
+            except OSError:
+                game.__class__ = before
+                raise
+            game.god = False
+            game.reset()
 
         def roster(self):
             mode = modes.MODES[t.MATCH["mode"]]
@@ -152,6 +173,8 @@ def make(t):
                     d = core.Direction[a.upper()]
                     if d != last and not d.is_opposite(last):
                         p.input_queue.append(d)
+            elif msg.get("t") == "jump" and self.power:
+                modes.jump(core, p)
             elif msg.get("t") == "use" and self.power and type(msg.get("i")) is int and 0 <= msg["i"] < 9:
                 modes.use(core, p, msg["i"])
 
@@ -162,13 +185,17 @@ def make(t):
                 order = p.trail_order
                 keep = count and len(order) >= count and order[count - 1] == last
                 entry = {n: getattr(p, n) for n in STATE}
-                entry.update(pos=p.pos, dir=p.direction.name, reset=not keep, add=order[count if keep else 0:])
+                entry.update(pos=p.pos, dir=p.direction.name, reset=not keep, add=order[count if keep else 0:],
+                             addy=p.trail_ys[count if keep else 0:])
                 self.sent[i] = (len(order), order[-1] if order else None)
                 state.append(entry)
             for link in self.seats:
                 link.send({"t": "tick", "p": state, "over": self.over, "result": self.result})
 
         def update(self, dt):
+            self.responder.poll({"host": t.PROFILE["name"], "port": self.port,
+                                 "mode": "POWER PLAY" if self.power else "PVP",
+                                 "players": 1 + sum(l.open for l in self.links)})
             try:
                 while len(self.links) < 9:
                     self.links.append(Link(self.server.accept()[0]))
@@ -206,11 +233,22 @@ def make(t):
 
     class Client(NetBase):
         def __init__(self, ip, port):
-            self.link = Link(socket.create_connection((ip, port), timeout=5))
-            self.started = False
+            link = Link(socket.create_connection((ip, port), timeout=5))
+            self.link, self.started = link, False
             super().__init__()
+            self.greet()
+
+        def greet(self):
             self.saved = (core.TICK_RATE, dict(t.MATCH))
             self.link.send({"t": "name", "name": t.PROFILE["name"]})
+
+        @classmethod
+        def enter(cls, game, ip, port):
+            link = Link(socket.create_connection((ip, port), timeout=3))
+            game.__class__ = cls
+            game.link, game.started, game.god = link, False, False
+            game.greet()
+            game.reset()
 
         def roster(self):
             if not self.started:
@@ -232,8 +270,10 @@ def make(t):
                 super().on_key(e)
             elif quote:
                 self.menu = True
+            elif self.screen:
+                super().on_key(e)
             elif e.key == pygame.K_ESCAPE:
-                self.running = False
+                self.lan.open()
             elif e.key == self.keys["restart"]:
                 return                                   # the host restarts rounds
             elif e.key in (self.keys[a] for a in ("cam_next", "cam_reset", "music", "minimap")):
@@ -254,14 +294,15 @@ def make(t):
                 self.reset()
                 return
             for i, (p, s) in enumerate(zip(self.players, msg["p"])):
-                was, trail = p.alive, list(p.trail_order)
+                was, trail, old_y = p.alive, list(p.trail_order), p.y
                 for n in STATE:
                     setattr(p, n, t.clean_name(s[n]) if n == "name" else s[n])
+                p.y_prev = old_y
                 p.pos, p.direction = tuple(s["pos"]), core.Direction[s["dir"]]
                 if s["reset"]:
-                    p.trail.clear(); p.trail_order.clear()
+                    p.trail.clear(); p.trail_order.clear(); p.trail_ys = []
                 added = [tuple(c) for c in s["add"]]
-                p.trail.update(added); p.trail_order.extend(added)
+                p.trail.update(added); p.trail_order.extend(added); p.trail_ys.extend(s["addy"])
                 if was and not p.alive:
                     t.explode(self.shards, p, trail, t.COLORS[i])
             self.over, self.result = msg["over"], msg["result"]
@@ -280,8 +321,8 @@ def make(t):
             if not self.menu:
                 held = pygame.key.get_pressed()
                 axis = lambda a, b: int(held[self.keys[a]]) - int(held[self.keys[b]])
-                cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt) % 360
-                cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt))
+                cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt * t.turn_k()) % 360
+                cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt * t.turn_k()))
                 cfg[2] = min(300, max(5, cfg[2] + axis("zoom_out", "zoom_in") * 60 * dt))
             for shard in self.shards:
                 shard.update(dt)
@@ -307,4 +348,19 @@ def make(t):
             core.TICK_RATE = self.saved[0]
             t.MATCH.clear(); t.MATCH.update(self.saved[1])
 
-    return Host, Client
+    def leave(game):
+        """Stop hosting or disconnect, and become an ordinary game again."""
+        if isinstance(game, Host):
+            for link in game.links:
+                link.close()
+            game.server.close()
+            game.responder.close()
+        elif isinstance(game, Client):
+            game.link.close()
+            game.save_before_exit()
+        game.__class__ = t.Game
+        game.local = 0
+        game.reset()
+        game.front.in_progress = False
+
+    return Host, Client, leave

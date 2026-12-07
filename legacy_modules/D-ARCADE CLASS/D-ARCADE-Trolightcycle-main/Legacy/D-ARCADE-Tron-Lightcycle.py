@@ -122,11 +122,9 @@ class Player:
 
     # -- icon hook (fill in later) ------------------------------------------
     def load_icon(self):
-        # Attempt to load a directional icon image. 
-        # Falls back silentlyto the placeholder triangle 
-        # if no icon_path is provided or the file can't be loaded. C
-        # all this again if you swap icon_path later
-
+        """Attempt to load a directional icon image. Falls back silently
+        to the placeholder triangle if no icon_path is provided or the
+        file can't be loaded. Call this again if you swap icon_path later."""
         if not self.icon_path:
             return
         try:
@@ -164,10 +162,10 @@ class Player:
         self.trail_order.append(new_pos)
 
     def check_collision(self, others):
-        # `others` = every other cycle in the arena. Cycles that crashed in
-        # an earlier tick have already been derezzed (empty trail), so only
-        # trails still standing - including ones belonging to cycles that crash
-        # in this very tick - count as walls.
+        """`others` = every other cycle in the arena. Cycles that crashed in
+        an earlier tick have already been derezzed (empty trail), so only
+        trails still standing - including ones belonging to cycles that crash
+        in this very tick - count as walls."""
         x, y = self.pos
         # arena bounds
         if x < 0 or x >= GRID_W or y < 0 or y >= GRID_H:
@@ -200,7 +198,8 @@ class Player:
             pygame.draw.lines(surface, self.color, False, points, core_width)
 
     def derez(self):
-        # Remove this cycle's whole trail from the arena (called once it has crashed). Safe to call repeatedly.
+        """Remove this cycle's whole trail from the arena (called once it has
+        crashed). Safe to call repeatedly."""
         self.trail.clear()
         self.trail_order.clear()
 
@@ -252,8 +251,7 @@ def neighbors(pos, w, h):
 
 
 def bfs_distances(start, blocked, w, h):
-    # Standard single-source BFS distance map over the open grid.
-
+    """Standard single-source BFS distance map over the open grid."""
     dist = {start: 0}
     q = deque([start])
     while q:
@@ -301,10 +299,10 @@ NEIGHBORS = _build_neighbor_table()
 
 
 def build_occupancy_grid(players):
-    # Flat grid with BLOCKED on every cell currently covered by a trail and
-    # OPEN everywhere else (crashed cycles' trails are already gone). Built once
-    # per tick and shared by all AIs. Out-of-bounds cells (a cycle's head after
-    # it leaves the arena) are skipped.
+    """Flat grid with BLOCKED on every cell currently covered by a trail and
+    OPEN everywhere else (crashed cycles' trails are already gone). Built once
+    per tick and shared by all AIs. Out-of-bounds cells (a cycle's head after
+    it leaves the arena) are skipped."""
     grid = [OPEN] * GRID_N
     for p in players:
         for (x, y) in p.trail:
@@ -314,10 +312,10 @@ def build_occupancy_grid(players):
 
 
 def bfs_flat(starts, grid):
-    # Multi-source BFS over a flat occupancy grid. Returns a new list where
-    # each reachable cell holds its distance from the NEAREST start. Start cells
-    # are seeded directly, so they may sit on BLOCKED cells (a cycle's own head).
-    # `grid` itself is not modified.
+    """Multi-source BFS over a flat occupancy grid. Returns a new list where
+    each reachable cell holds its distance from the NEAREST start. Start cells
+    are seeded directly, so they may sit on BLOCKED cells (a cycle's own head).
+    `grid` itself is not modified."""
     dist = grid[:]
     q = list(starts)
     for s in q:

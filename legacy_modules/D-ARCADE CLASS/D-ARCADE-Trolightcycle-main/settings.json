@@ -3,15 +3,17 @@
  "match": {
   "mode": 2,
   "humans": 1,
-  "bots": 1
+  "bots": 9
  },
- "name": "PLAYER",
- "speed": 24,
+ "name": "9NIGHT",
+ "speed": 30,
+ "turn": 0,
  "keys": {
   "up": 119,
   "down": 115,
   "left": 97,
   "right": 100,
+  "jump": 32,
   "cam_next": 99,
   "rot_left": 106,
   "rot_right": 108,

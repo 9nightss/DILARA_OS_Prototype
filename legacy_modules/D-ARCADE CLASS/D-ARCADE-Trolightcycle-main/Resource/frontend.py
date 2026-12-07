@@ -5,19 +5,20 @@ INFO = [
     "MODES",
     "  NORMAL       You against 3 AI. The only mode with a leaderboard.",
     "  PVP          Humans only, 2-10 players.",
-    "  POWER PLAY   100 points a second, 500 a kill, a new ability every 1500.",
-    "ABILITIES (keys 1-9)",
-    "  1 Boost   2 Jump   3 Double jump   4 Air turn   5 All boost",
-    "  6 All jump   7 Shield   8 Brake   9 Purge trail",
-    "SHARED PC (steer  /  next ability, use)",
-    "  P1  your bound keys  /  1-9",
-    "  P2  arrows           /  Right Shift, Right Ctrl",
-    "  P3  T F G H          /  V, B",
-    "  P4  Numpad 8 4 5 6   /  Numpad 7, 9",
-    "  P5+ gamepad D-pad    /  LB, A",
+    "  POWER PLAY   100 points a second, 500 a kill, a new ability every {N}.",
+    "ABILITIES (keys 1-9; jump has its own key, SPACE by default)",
+    "  1 Boost 5s   2 Jump   3 Double jump (passive)   4 Air turn (passive)",
+    "  5 All boost  6 All jump  7 Shield 5s  8 Brake  9 Purge trail",
+    "  A jump is an arc, max 2 per flight. Your wall rises with you:",
+    "  clear walls from above, or drive under a jump arch.",
+    "SHARED PC (steer  /  next ability, use, jump)",
+    "  P1  your bound keys  /  1-9, jump key",
+    "  P2  arrows           /  Right Shift, Right Ctrl, Enter",
+    "  P3  T F G H          /  V, B, Y",
+    "  P4  Numpad 8 4 5 6   /  Numpad 7, 9, 0",
+    "  P5+ gamepad D-pad    /  LB, A, B",
     "LAN",
-    "  python tron3d.py --host",
-    "  python tron3d.py --join <host address>",
+    "  Open LAN in the main menu. The tutorial there explains it.",
 ]
 
 
@@ -37,7 +38,7 @@ class FrontEnd:
         if mode == "POWER PLAY":
             rows.append(("bots", f"AI        {m['bots']}"))
         name = self.t.PROFILE["name"] + ("_" if self.editing else "")
-        return rows + [("name", f"NAME      {name}"), ("settings", "SETTINGS"),
+        return rows + [("name", f"NAME      {name}"), ("lan", "LAN"), ("settings", "SETTINGS"),
                        ("info", "INFO"), ("quit", "QUIT")]
 
     def open(self, in_progress):
@@ -46,6 +47,9 @@ class FrontEnd:
 
     def key(self, e):
         g, t, k = self.g, self.t, e.key
+        if g.screen == "lan":
+            g.lan.key(e)
+            return
         if g.screen == "info":
             if k in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_BACKSPACE):
                 g.screen = "main"
@@ -97,6 +101,8 @@ class FrontEnd:
             g.screen = None
         elif item == "name":
             self.editing = True
+        elif item == "lan":
+            g.lan.open()
         elif item == "settings":
             g.menu = True
         elif item == "info":
@@ -105,23 +111,27 @@ class FrontEnd:
             g.running = False
 
     def draw(self, o):
+        if self.g.screen == "lan":
+            self.g.lan.draw(o)
+            return
         red, pale = (255, 80, 60), (200, 235, 245)
         if self.g.screen == "info":
             o.surf.fill((0, 3, 8, 200))
             o.text("INFO", 36, 60, big=True)
             for i, line in enumerate(INFO):
-                o.text(line, 110 + i * 31, 60, red if not line.startswith(" ") else pale)
-            o.text("ESC back", 660, 60)
+                o.text(line.replace("{N}", str(self.t.modes.UNLOCK_EVERY)), 110 + i * 31, 60,
+                       red if not line.startswith(" ") else pale)
+            o.text("ESC or click to go back", 660, 60)
             return
         o.text("D-ARCADE", 60, 50, (120, 220, 255), big=True)
         o.text("LIGHTCYCLE", 105, 50, red, big=True)
         rows = self.rows()
         self.sel %= len(rows)
         for i, (_, label) in enumerate(rows):
-            o.text(("> " if i == self.sel else "  ") + label, 200 + i * 44, 50, red if i == self.sel else pale)
+            o.text(("> " if i == self.sel else "  ") + label, 190 + i * 42, 50, red if i == self.sel else pale)
         humans = self.g.humans
         wanted = self.t.MATCH["humans"]
         if len(rows) and self.t.MATCH["mode"] and wanted > humans:
             o.text(f"Only {humans} control seats here: connect gamepads or play over LAN", 625, 50, (255, 200, 90))
-        hint = "type a name, ENTER to confirm" if self.editing else "UP/DOWN select   LEFT/RIGHT change   ENTER confirm"
+        hint = "type a name, ENTER to confirm" if self.editing else "UP/DOWN select   LEFT/RIGHT change   ENTER confirm   or click"
         o.text(hint, 660, 50)

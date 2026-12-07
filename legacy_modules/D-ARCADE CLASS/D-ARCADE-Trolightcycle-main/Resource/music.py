@@ -6,7 +6,7 @@
 import array, math, os
 import pygame
 
-MUSIC_FILE = "music.ogg"    # TODO: replace with the final soundtrack (ogg / mp3 / wav)
+MUSIC_FILE = "BGM_1.mp3"    # TODO: replace with the final soundtrack (ogg / mp3 / wav)
 VOLUME = 0.35
 
 

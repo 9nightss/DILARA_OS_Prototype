@@ -1,7 +1,4 @@
-"""3D OpenGL front end for D-ARCADE-Tron-Lightcycle.py (in the Legacy folder).
-Game rules and AI come from the original file; this file does rendering,
-cameras, key bindings and crash physics. " = settings, ESC = quit/back."""
-import importlib.util, json, math, os, random, sys
+import importlib.util, json, math, os, random, re, sys
 import pygame
 from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt
@@ -11,7 +8,7 @@ LEGACY_DIR = os.path.join(HERE, "Legacy")
 MODELS_DIR = os.path.join(HERE, "Models")
 RESOURCE_DIR = os.path.join(HERE, "Resource")
 sys.path.insert(0, RESOURCE_DIR)
-import ai, frontend, mesh, modes, scenery
+import ai, frontend, gridfont, lanpage, mesh, modes, music, scenery
 spec = importlib.util.spec_from_file_location("core", os.path.join(LEGACY_DIR, "D-ARCADE-Tron-Lightcycle.py"))
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
@@ -39,13 +36,14 @@ CAMS = ["CHASE", "ORBIT", "TOP"]
 
 ACTIONS = [("up", "Steer up (orbit/top)"), ("down", "Steer down (orbit/top)"),
            ("left", "Turn left"), ("right", "Turn right"),
+           ("jump", "Jump (Power Play)"),
            ("cam_next", "Switch camera"), ("rot_left", "Rotate camera left"),
            ("rot_right", "Rotate camera right"), ("pitch_up", "Camera angle up"),
            ("pitch_down", "Camera angle down"), ("zoom_in", "Zoom in"),
            ("zoom_out", "Zoom out"), ("cam_reset", "Reset camera"),
            ("restart", "Restart round"), ("minimap", "Toggle minimap"), ("music", "Toggle music")]
 DEFAULT_KEYS = dict(zip([a for a, _ in ACTIONS], [
-    "w", "s", "a", "d", "c", "j", "l", "i", "k", "=", "-", "0", "r", "m", "n"]))
+    "w", "s", "a", "d", "space", "c", "j", "l", "i", "k", "=", "-", "0", "r", "m", "n"]))
 DEFAULT_CAM = {"CHASE": [0, 17, 11], "ORBIT": [0, 15, 165], "TOP": [0, 89, 150]}  # yaw, pitch, distance
 
 
@@ -62,7 +60,7 @@ def load_match():
     return match
 
 
-MATCH = {}                         # current match setup, saved with the settings
+MATCH = {}                     
 
 
 PROFILE = {"name": "PLAYER"}
@@ -89,6 +87,30 @@ def load_speed():
         return 24
 
 
+# turn response: camera follow speed, manual camera rotation and how many turns can be buffered
+TURN_LEVELS = [("LOW", 1.0, 2), ("MEDIUM", 1.8, 2), ("HIGH", 3.0, 3), ("MAX", 5.0, 3)]
+TURN = {"level": 1}
+
+
+def turn_k():
+    return TURN_LEVELS[TURN["level"]][1]
+
+
+def apply_turn(players=()):
+    core.INPUT_QUEUE_SIZE = TURN_LEVELS[TURN["level"]][2]
+    for p in players:
+        p.input_queue = core.deque(p.input_queue, maxlen=core.INPUT_QUEUE_SIZE)
+
+
+def load_turn():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            v = int(json.load(f)["turn"])
+        return v if 0 <= v < len(TURN_LEVELS) else 1
+    except (OSError, ValueError, KeyError, TypeError):
+        return 1
+
+
 def load_settings():
     keys = {a: pygame.key.key_code(n) for a, n in DEFAULT_KEYS.items()}
     cams, mode = {k: v[:] for k, v in DEFAULT_CAM.items()}, 0
@@ -110,7 +132,7 @@ def save_settings(keys, cams, mode):
     speed = core.TICK_RATE
     try:
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump({"version": 2, "match": MATCH, "name": PROFILE["name"], "speed": speed, "keys": keys, "cams": cams, "mode": mode}, f, indent=1)
+            json.dump({"version": 2, "match": MATCH, "name": PROFILE["name"], "speed": speed, "turn": TURN["level"], "keys": keys, "cams": cams, "mode": mode}, f, indent=1)
     except OSError:
         pass
 
@@ -144,6 +166,19 @@ def edges(x0, y0, z0, x1, y1, z1, color, width=1.5):
 
 
 # -- static arena (hybrid: authored structures + seeded procedural skyline) ---
+def skyline(gw, gh):
+    """Building sites (x, z, size, height). The ring starts 35 units beyond the
+    arena's corners, so it clears the walls at every map size."""
+    inner = math.hypot(gw / 2, gh / 2) + 35
+    rng = random.Random(7)
+    sites = []
+    for _ in range(int(260 * math.sqrt(gw * gh / (160 * 120)))):
+        a, r = rng.uniform(0, math.tau), rng.uniform(inner, inner + 135)
+        sites.append((gw / 2 + math.cos(a) * r, gh / 2 + math.sin(a) * r,
+                      rng.uniform(2, 7), rng.uniform(4, 22)))
+    return sites, inner
+
+
 def build_arena():
     lst = glGenLists(1)
     glNewList(lst, GL_COMPILE)
@@ -164,15 +199,12 @@ def build_arena():
             accent = white if x < 0 else red
             box(x, 0, z, x + 2, 16, z + 2, (.03, .035, .05)); edges(x, 0, z, x + 2, 16, z + 2, accent)
             box(x + .8, 16, z + .8, x + 1.2, 26, z + 1.2, accent)
-    rng = random.Random(7)
-    for _ in range(260):                         # distant skyline
-        a, r = rng.uniform(0, math.tau), rng.uniform(135, 270)
-        x, z = GW / 2 + math.cos(a) * r, GH / 2 + math.sin(a) * r
-        s, h = rng.uniform(2, 7), rng.uniform(4, 22)
+    sites, inner = skyline(GW, GH)
+    for x, z, s, h in sites:                     # distant skyline
         accent = red if x > GW / 2 else (.2, .7, .9)
         box(x, -.3, z, x + s, h, z + s, (.012, .014, .022))
         edges(x, -.3, z, x + s, h, z + s, tuple(c * .45 for c in accent), 1)
-    for y, rad, col in ((70, 125, red), (76, 136, white)):   # sky rings
+    for y, rad, col in ((70, inner - 10, red), (76, inner + 1, white)):   # sky rings
         glLineWidth(3); glColor4f(*col, 1); glBegin(GL_LINE_LOOP)
         for i in range(96):
             a = i / 96 * math.tau
@@ -297,27 +329,24 @@ def explode(shards, player, trail, color):
 
 # -- dynamic geometry -----------------------------------------------------------
 def draw_trail(p, color, frac):
-    if not p.trail_order:
+    n = len(p.trail_order)
+    if n < 2:
         return
-    segs = [[(x + .5, z + .5) for x, z in seg] for seg in modes.segments(p.trail_order)]
-    last = segs[-1]
-    if not p.air and len(last) > 1:
-        (px, pz), (hx, hz) = last[-2], last[-1]
-        last[-1] = (px + (hx - px) * frac, pz + (hz - pz) * frac)
-    for pts in segs:
-        if len(pts) < 2:
-            continue
-        glDepthMask(GL_FALSE)
-        glBegin(GL_QUADS)
-        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
-            quad(color, .28, (ax, 0, az), (bx, 0, bz), (bx, 1.3, bz), (ax, 1.3, az))
+    ys = list(p.trail_ys[:n]) + [0.0] * (n - len(p.trail_ys))
+    pts = [(x + .5, h, z + .5) for (x, z), h in zip(p.trail_order, ys)]
+    (px, ph, pz), (hx, hh, hz) = pts[-2], pts[-1]
+    pts[-1] = (px + (hx - px) * frac, ph + (hh - ph) * frac, pz + (hz - pz) * frac)
+    glDepthMask(GL_FALSE)
+    glBegin(GL_QUADS)
+    for (ax, ay, az), (bx, by, bz) in zip(pts, pts[1:]):
+        quad(color, .28, (ax, ay, az), (bx, by, bz), (bx, by + 1.3, bz), (ax, ay + 1.3, az))
+    glEnd()
+    glDepthMask(GL_TRUE)
+    for off, width, alpha in ((1.3, 7, .2), (1.3, 2, 1), (.04, 2, .7)):
+        glLineWidth(width); glColor4f(*color, alpha); glBegin(GL_LINE_STRIP)
+        for x, h, z in pts:
+            glVertex3f(x, h + off, z)
         glEnd()
-        glDepthMask(GL_TRUE)
-        for y, width, alpha in ((1.3, 7, .2), (1.3, 2, 1), (.04, 2, .7)):
-            glLineWidth(width); glColor4f(*color, alpha); glBegin(GL_LINE_STRIP)
-            for x, z in pts:
-                glVertex3f(x, y, z)
-            glEnd()
 
 
 def bike_pose(p, frac):
@@ -338,15 +367,15 @@ class Camera:
             x, z, head = bike_pose(player, frac)
             if self.eye is None:
                 self.heading = head
-            self.heading += ((head - self.heading + 180) % 360 - 180) * min(1, dt * 7)
-            target, a = (x, 1.0, z), math.radians(self.heading + 180 + yaw)
+            self.heading += ((head - self.heading + 180) % 360 - 180) * min(1, dt * 7 * turn_k())
+            target, a = (x, 1.0 + .5 * player.y, z), math.radians(self.heading + 180 + yaw)
         else:
             target, a = (GW / 2, 0, GH / 2), math.radians(90 + yaw)
         el = math.radians(pitch)
         eye = (target[0] + math.cos(a) * math.cos(el) * dist,
                target[1] + math.sin(el) * dist,
                target[2] + math.sin(a) * math.cos(el) * dist)
-        k = min(1, dt * 10)
+        k = min(1, dt * 10 * turn_k())
         if self.eye is None:
             self.eye, self.target = eye, target
         self.eye = tuple(o + (n - o) * k for o, n in zip(self.eye, eye))
@@ -358,19 +387,50 @@ class Camera:
 
 
 # -- 2D overlay -----------------------------------------------------------------
+def find_font():
+    """A Tron-style font placed in Resource: tron.ttf or tron.otf."""
+    for name in ("tron.ttf", "tron.otf", "Tron.ttf", "Tron.otf"):
+        path = os.path.join(RESOURCE_DIR, name)
+        if os.path.exists(path):
+            return path
+    return None
+
+
 class Overlay:
+    CELL = 11                                    # column width used to line text up
+
     def __init__(self):
         self.surf = pygame.Surface((W, H), pygame.SRCALPHA)
-        self.font = pygame.font.SysFont("consolas", 20)
-        self.big = pygame.font.SysFont("consolas", 36, bold=True)
+        self.font = gridfont.GridFont(11, 8, 13, 2)     # monospaced, so columns line up
+        self.big = gridfont.GridFont(26, 19, 28, 4)
+        self.custom = False
+        path = find_font()
+        if path:
+            try:
+                self.font, self.big = pygame.font.Font(path, 16), pygame.font.Font(path, 34)
+                self.custom = True
+            except (OSError, pygame.error) as err:
+                print(f"Could not load {path}: {err}")
         self.tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, self.tex)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, None)
 
     def text(self, s, y, x=None, color=(220, 240, 250), big=False):
-        img = (self.big if big else self.font).render(s, True, color)
-        self.surf.blit(img, (W // 2 - img.get_width() // 2 if x is None else x, y))
+        font = self.big if big else self.font
+        if not self.custom or x is None or big:
+            img = font.render(s, True, color)
+            self.surf.blit(img, (W // 2 - img.get_width() // 2 if x is None else x, y))
+            return
+        # proportional font: keep columns (separated by 2+ spaces) where they belong
+        parts = list(re.finditer(r"\S+(?: \S+)*", s))
+        for i, m in enumerate(parts):
+            img = font.render(m.group(), True, color)
+            if i + 1 < len(parts):
+                room = (parts[i + 1].start() - m.start()) * self.CELL - 6
+                if img.get_width() > room > 0:
+                    img = pygame.transform.smoothscale(img, (room, img.get_height()))
+            self.surf.blit(img, (x + m.start() * self.CELL, y))
 
     def flush(self):
         glDisable(GL_DEPTH_TEST); glEnable(GL_TEXTURE_2D)
@@ -405,19 +465,22 @@ class Game:
         self.scenery = scenery.Scenery(MODELS_DIR)
         self.style = 0
         core.TICK_RATE = load_speed()
+        TURN["level"] = load_turn()
+        apply_turn()
         self.keys, self.cams, self.mode = load_settings()
         self.god, self.code, self.show_map = False, [], True
         MATCH.update(load_match())
         PROFILE["name"] = load_name()
         self.front = frontend.FrontEnd(self, sys.modules[__name__])
         self.screen = None if self.net else "main"       # LAN starts straight in the lobby
+        self.lan = lanpage.LanPage(self, sys.modules[__name__])
         pygame.joystick.init()
         self.pads = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
         self.size = None
         self.scores = core.load_scores()
         self.menu, self.sel, self.waiting, self.notice = False, 0, False, ""
         self.running = True
-       #self.music = music.Music(RESOURCE_DIR)
+        self.music = music.Music(RESOURCE_DIR)
         self.reset()
 
     def resize(self, count):
@@ -512,7 +575,7 @@ class Game:
             elif menu_key or k == pygame.K_ESCAPE:
                 self.menu = False
             elif k in (pygame.K_UP, pygame.K_DOWN):
-                self.sel = (self.sel + (1 if k == pygame.K_DOWN else -1)) % (len(ACTIONS) + 6)
+                self.sel = (self.sel + (1 if k == pygame.K_DOWN else -1)) % (len(ACTIONS) + 7)
             elif k == pygame.K_RETURN:
                 n = len(ACTIONS)
                 if n + 2 <= self.sel <= n + 4:           # match setup: new round
@@ -534,6 +597,10 @@ class Game:
                     core.TICK_RATE = SPEEDS[(SPEEDS.index(core.TICK_RATE) + 1) % len(SPEEDS)]
                     save_settings(self.keys, self.cams, self.mode)
                     self.reset()
+                elif self.sel == len(ACTIONS) + 5:      # turn response, applies at once
+                    TURN["level"] = (TURN["level"] + 1) % len(TURN_LEVELS)
+                    apply_turn(self.players)
+                    save_settings(self.keys, self.cams, self.mode)
                 else:
                     self.keys = {a: pygame.key.key_code(n) for a, n in DEFAULT_KEYS.items()}
                     self.cams = {c: v[:] for c, v in DEFAULT_CAM.items()}
@@ -553,7 +620,7 @@ class Game:
             return
         if k == pygame.K_ESCAPE:
             if self.net:
-                self.running = False
+                self.lan.open()
             else:
                 self.front.open(not self.over)
         elif menu_key:
@@ -592,21 +659,29 @@ class Game:
         action = next((a for a in names if self.keys[a] == k), None)
         if action:
             self.steer(me, action)
+        elif k == self.keys["jump"] and (self.power or self.god):
+            modes.jump(core, me)
         elif (self.power or self.god) and pygame.K_1 <= k <= pygame.K_9:
             modes.use(core, me, k - pygame.K_1)
         for p, seat in zip(self.players[1:self.humans], modes.SEATS):
             if k in seat[:4]:
                 self.steer(p, names[seat.index(k)])
             elif k in seat[4:]:
-                self.seat_ability(p, k == seat[5])
+                self.seat_ability(p, ("next", "use", "jump")[seat.index(k) - 4])
 
-    def seat_ability(self, p, fire):
+    def seat_ability(self, p, what):
         if not self.power:
             return
-        if fire:
-            modes.use(core, p, p.selected)
+        slots = modes.active_slots(p)
+        if what == "jump":
+            modes.jump(core, p)
+        elif not slots:
+            return
+        elif what == "use":
+            modes.use(core, p, p.selected if p.selected in slots else slots[0])
         else:
-            p.selected = (p.selected + 1) % max(1, modes.unlocked(p))
+            i = slots.index(p.selected) if p.selected in slots else -1
+            p.selected = slots[(i + 1) % len(slots)]
 
     def on_pad(self, e):
         if self.menu or self.screen or self.over:
@@ -619,18 +694,18 @@ class Game:
         if e.type == pygame.JOYHATMOTION and e.value != (0, 0):
             x, y = e.value
             self.steer(p, "left" if x < 0 else "right" if x > 0 else "up" if y > 0 else "down")
-        elif e.type == pygame.JOYBUTTONDOWN and e.button in (0, 4):
-            self.seat_ability(p, e.button == 0)
+        elif e.type == pygame.JOYBUTTONDOWN and e.button in (0, 1, 4):
+            self.seat_ability(p, {0: "use", 1: "jump", 4: "next"}[e.button])
 
     def update(self, dt):
-        if self.screen:
+        if self.screen and not self.net:
             return                              # paused behind the menus
         held = pygame.key.get_pressed()
         cfg = self.cams[CAMS[self.mode]]
         axis = lambda a, b: int(held[self.keys[a]]) - int(held[self.keys[b]])
         if not (self.menu or self.entry) and self.humans == 1:
-            cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt) % 360
-            cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt))
+            cfg[0] = (cfg[0] + axis("rot_right", "rot_left") * 90 * dt * turn_k()) % 360
+            cfg[1] = min(89, max(8, cfg[1] + axis("pitch_up", "pitch_down") * 45 * dt * turn_k()))
             cfg[2] = min(300, max(5, cfg[2] + axis("zoom_out", "zoom_in") * 60 * dt))
         if self.menu and not self.net:
             return
@@ -664,11 +739,11 @@ class Game:
         for p, bike, c in zip(self.players, self.bikes, COLORS):
             if p.alive:
                 x, z, head = bike_pose(p, frac)
-                lift = 0.0
-                if p.air:
-                    lift = min(3.2, .9 * min(p.air, 5) * .8)
+                lift = p.y_prev + (p.y - p.y_prev) * frac
                 glPushMatrix(); glTranslatef(x, lift, z); glRotatef(-head, 0, 1, 0)
                 glCallList(bike)
+                if lift > .05:                       # ground marker under a jumping cycle
+                    edges(-1.5, .03 - lift, -.5, 1.5, .03 - lift, .5, c, 2)
                 if p.shield or p.god:
                     gold = (1.0, .85, .25) if p.god else c
                     edges(-2, .05, -.9, 2, 2.1, .9, gold, 1)
@@ -730,9 +805,10 @@ class Game:
                 o.surf.fill((90, 170, 200, 160), (x, top, 1, h))
                 o.text(f"{p.name}  {p.points}" + ("" if p.alive else "  DEREZZED"), top + 40, x + 12, p.color)
                 if self.power and i:
-                    n = modes.unlocked(p)
-                    label = "no ability yet" if not n else f"[{modes.ABILITIES[p.selected][0]}]" + (
-                        f" {p.cooldown[p.selected]:.0f}s" if p.cooldown[p.selected] else " READY")
+                    slots = modes.active_slots(p)
+                    cur = p.selected if p.selected in slots else (slots[0] if slots else None)
+                    label = "no ability yet" if cur is None else f"[{modes.ABILITIES[cur][0]}]" + (
+                        f" {p.cooldown[cur]:.0f}s" if p.cooldown[cur] else " READY")
                     o.text(label, top + 66, x + 12, p.color)
             if (self.power or self.god) and not self.over:
                 self.ability_bar(o)
@@ -748,9 +824,10 @@ class Game:
                      f"{'Speed (moves/sec)':<24}{core.TICK_RATE}",
                      f"{'Game mode':<24}{modes.MODES[MATCH['mode']]}",
                      f"{'Humans (PvP/Power)':<24}{MATCH['humans']}",
-                     f"{'AI cycles (Power Play)':<24}{MATCH['bots']}", "Reset keys and camera"]
+                     f"{'AI cycles (Power Play)':<24}{MATCH['bots']}",
+                     f"{'Turn response':<24}{TURN_LEVELS[TURN['level']][0]}", "Reset keys and camera"]
             for i, row in enumerate(rows):
-                o.text(row, 92 + i * 26, 30, (255, 80, 60) if i == self.sel else (200, 235, 245))
+                o.text(row, 88 + i * 24, 30, (255, 80, 60) if i == self.sel else (200, 235, 245))
             o.text(self.notice or "UP/DOWN select   ENTER change   ESC back", H - 60, 30)
         elif self.over:
             o.text(self.result, 150, big=True)
@@ -772,12 +849,17 @@ class Game:
     def ability_bar(self, o):
         p = self.players[self.local]
         n = modes.unlocked(p)
+        key = pygame.key.name(self.keys["jump"]).upper()
         for i, (name, _) in enumerate(modes.ABILITIES):
             x, y = 16 + (i % 5) * 248, H - 62 + (i // 5) * 28
-            state = "LOCKED" if i >= n else f"{p.cooldown[i]:.0f}s" if p.cooldown[i] else ""
-            color = (110, 120, 130) if state else GOLD if p.god else (190, 245, 255)
+            locked = i >= n
+            passive = name in modes.PASSIVE
+            cooling = not locked and not passive and p.cooldown[i] > 0
+            state = "--" if locked else "PASSIVE" if passive else f"{p.cooldown[i]:.0f}s" if cooling else ""
+            color = (110, 120, 130) if locked or cooling else GOLD if p.god else (190, 245, 255)
+            label = f"JUMP {key}" if name == "JUMP" else name
             o.surf.fill((0, 8, 16, 190), (x - 4, y - 2, 242, 24))
-            o.text(f"{i + 1} {name[:11]:<11} {'--' if state == 'LOCKED' else state}", y, x, color)
+            o.text(f"{i + 1} {label[:12]:<12} {state}", y, x, color)
         if not p.god and n < len(modes.ABILITIES):
             o.text(f"{p.points} / {(n + 1) * modes.UNLOCK_EVERY} to next ability", H - 92, 16)
 
@@ -793,9 +875,8 @@ class Game:
             if not p.alive:
                 continue
             rgb = tuple(int(c * 255) for c in col)
-            for seg in modes.segments(p.trail_order):
-                if len(seg) > 1:
-                    pygame.draw.lines(surf, rgb, False, [pt(c) for c in seg], 2)
+            if len(p.trail_order) > 1:
+                pygame.draw.lines(surf, rgb, False, [pt(c) for c in p.trail_order], 2)
             mine = i == self.local if self.net else i < self.humans
             pygame.draw.circle(surf, GOLD if mine and p.god else rgb, pt(p.pos), 4)
             if mine:
@@ -803,6 +884,56 @@ class Game:
 
     def save_before_exit(self):
         pass                                  # LAN clients restore their own settings
+
+    def row_at(self, pos):
+        """Index of the main-menu or settings row under the mouse, else None."""
+        x, y = pos
+        if self.menu:
+            top, step, count, right = 88, 24, len(ACTIONS) + 7, 490
+        elif self.screen == "main":
+            top, step, count, right = 190, 42, len(self.front.rows()), 460
+        else:
+            return None
+        i = (y - top + 5) // step
+        return i if 20 <= x <= right and 0 <= i < count else None
+
+    def press_key(self, key):
+        self.on_key(pygame.event.Event(pygame.KEYDOWN, key=key, unicode=""))
+
+    def on_hover(self, pos):
+        i = self.row_at(pos)
+        if self.menu:
+            if i is not None and not self.waiting:
+                self.sel = i
+        elif self.screen == "main":
+            if i is not None and not self.front.editing:
+                self.front.sel = i
+        elif self.screen == "lan" and not self.lan.tutorial:
+            for n in range(len(lanpage.BUTTONS)):
+                if self.lan.button_rect(n).collidepoint(pos):
+                    self.lan.button = n
+
+    def on_click(self, pos, button=1):
+        """Mouse works beside the keys. Right click steps a value backwards."""
+        i = self.row_at(pos)
+        if self.menu:
+            if self.waiting:                             # a click cancels rebinding
+                self.waiting, self.notice = False, ""
+            elif i is not None:
+                self.sel = i
+                self.press_key(pygame.K_RETURN)
+            elif pos[1] >= H - 70:                       # the "back" line
+                self.press_key(pygame.K_ESCAPE)
+        elif self.screen == "main":
+            if self.front.editing:
+                self.press_key(pygame.K_RETURN)
+            elif i is not None:
+                self.front.sel = i
+                self.front.choose(self.front.rows()[i][0], -1 if button == 3 else 1, True)
+        elif self.screen == "info":
+            self.screen = "main"
+        elif self.screen == "lan" and button == 1:
+            self.lan.click(pos)
 
     def run(self):
         clock = pygame.time.Clock()
@@ -813,8 +944,14 @@ class Game:
                     self.running = False
                 elif e.type == pygame.KEYDOWN:
                     self.on_key(e)
+                elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
+                    self.on_click(e.pos, e.button)
+                elif e.type == pygame.MOUSEMOTION:
+                    self.on_hover(e.pos)
                 elif e.type in (pygame.JOYHATMOTION, pygame.JOYBUTTONDOWN):
                     self.on_pad(e)
+            if self.screen == "lan":
+                self.lan.poll()
             self.update(dt)
             self.draw(dt)
             pygame.display.flip()
