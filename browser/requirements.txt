@@ -1,3 +1,4 @@
-PyQt6>=6.6
-PyQt6-WebEngine>=6.6
-Pillow>=10.0
+# Optional DILARA Browser child process.
+# Pillow is supplied by the root requirements.txt, not needed by the browser itself.
+PyQt6>=6.6.0
+PyQt6-WebEngine>=6.6.0
