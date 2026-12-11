@@ -1,4 +1,27 @@
-# Core DILARA desktop shell and per-user vault.
-# Tkinter and the remaining core modules are provided by Python.
+# Complete Python dependency set for the current DILARA repository state.
+# Includes core, Browser, D-ARCADE, and preserved optional D-LLM integrations.
+# Install with: py -3 -m pip install -r requirements.txt
+
+# Core shell, vault, image handling, and KOD8 adapter
 cryptography>=42.0.0
 Pillow>=10.0.0
+
+# DILARA Browser
+PyQt6>=6.6.0
+PyQt6-WebEngine>=6.6.0
+
+# D-ARCADE
+pygame>=2.5.0
+PyOpenGL>=3.1.7
+
+# Preserved D-LLM local voice features
+pyttsx3>=2.90
+vosk>=0.3.45
+sounddevice>=0.4.6
+
+# Preserved D-LLM microphone fallback
+SpeechRecognition>=3.10.0
+PyAudio>=0.2.14
+
+# Preserved D-LLM Gemini API variant
+google-genai>=1.0.0
