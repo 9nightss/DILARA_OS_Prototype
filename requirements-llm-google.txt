@@ -1,3 +1,0 @@
-# Optional dependency for the preserved Gemini API-based D-LLM variant.
-# Requires network access and a separately configured API key.
-google-genai>=1.0.0
