@@ -11,7 +11,7 @@ PyQt6>=6.6.0
 PyQt6-WebEngine>=6.6.0
 
 # D-ARCADE
-pygame>=2.5.0
+pygame-ce>=2.5.8
 PyOpenGL>=3.1.7
 
 # Preserved D-LLM local voice features
@@ -21,7 +21,7 @@ sounddevice>=0.4.6
 
 # Preserved D-LLM microphone fallback
 SpeechRecognition>=3.10.0
-PyAudio>=0.2.14
+PyAudio>=0.2.14; python_version < "3.14"
 
 # Preserved D-LLM Gemini API variant
 google-genai>=1.0.0
