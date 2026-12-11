@@ -64,13 +64,14 @@ The shell and its integrations still need broader runtime testing on the target 
 ### Requirements
 
 - Windows 10 or later is the primary target.
-- Python 3.10 or later, with Tkinter included in the Python installation.
+- Python 3.10 or later, with Tkinter/Tcl support included in the Python installation.
 - pip.
-- Core dependencies from `requirements.txt`.
+- A working system OpenGL driver for the 3D Lightcycle application.
+- Audio input/output devices and their operating-system drivers for voice features.
 
-DİLARA deliberately separates the desktop shell from optional sub-applications. Install only the groups required by the tools you intend to run; optional modules are launched separately and do not all need to be installed for the shell to start.
+The repository uses one consolidated Python dependency manifest. It includes packages for the core shell and the bundled Browser, D-ARCADE, and preserved D-LLM implementations. Installing it prepares the Python environment for the complete checked-in package set; it does not mean every optional feature is enabled, configured, or fully integrated.
 
-### Set up the core environment
+### Install the complete dependency set
 
 Clone the repository:
 
@@ -79,7 +80,7 @@ git clone https://github.com/9nightss/DILARA_OS_Prototype.git
 cd DILARA_OS_Prototype
 ~~~
 
-Install the core dependencies and launch the shell:
+Install all Python dependencies and launch the shell:
 
 ~~~powershell
 py -3 -m pip install -r requirements.txt
@@ -92,27 +93,33 @@ Alternatively, run:
 run_dilara.bat
 ~~~
 
-The core set contains `cryptography` for the per-user vault and `Pillow` for image handling and selected bundled applications. Tkinter and the other standard-library modules are supplied by Python.
+The root requirements.txt is the single source of truth for third-party Python packages. It covers:
 
-### Optional sub-application dependencies
+| Component | Included packages |
+|---|---|
+| Core shell, vault, and image handling | cryptography, Pillow |
+| DILARA Browser | PyQt6, PyQt6-WebEngine |
+| D-ARCADE | pygame, PyOpenGL |
+| D-LLM local voice features | pyttsx3, vosk, sounddevice |
+| D-LLM microphone fallback | SpeechRecognition, PyAudio |
+| D-LLM Gemini API variant | google-genai |
 
-Install only the groups you need:
+### Runtime assets and platform prerequisites
 
-| Toolset | Install command | Main third-party packages |
-|---|---|---|
-| DILARA Browser | `py -3 -m pip install -r browser/requirements.txt` | PyQt6, PyQt6-WebEngine |
-| D-ARCADE | `py -3 -m pip install -r requirements-arcade.txt` | Pygame, PyOpenGL |
-| D-LLM local voice features | `py -3 -m pip install -r requirements-llm-voice.txt` | Vosk, sounddevice, pyttsx3 |
-| D-LLM online speech fallback | `py -3 -m pip install -r requirements-llm-speech-fallback.txt` | SpeechRecognition, PyAudio |
-| D-LLM Gemini API variant | `py -3 -m pip install -r requirements-llm-google.txt` | google-genai |
+Some requirements are not Python packages and therefore are not installed by pip:
 
-The arcade group covers the bundled Pygame games and the OpenGL-based Lightcycle application. Chess uses Pillow, which is already in the core set. Tkinter-based Maze and Tic-tac-toe variants do not need additional packages.
+- **Tkinter/Tcl:** Must be present in the Python installation. On some Linux distributions it is packaged separately, commonly as python3-tk.
+- **OpenGL driver:** The 3D Lightcycle application needs a working system OpenGL implementation and graphics driver.
+- **Vosk model:** Local speech recognition requires a compatible Vosk model directory downloaded separately.
+- **Audio hardware and drivers:** Microphone and speaker access depend on the host operating system and device configuration.
+- **Ollama/model infrastructure:** The dependency manifest does not install Ollama, model weights, CUDA, or another model-serving runtime.
+- **External services and credentials:** The Gemini API variant requires network access and a configured API key. The preserved SpeechRecognition fallback may send audio to Google's online recognition service.
 
-The D-LLM manifests describe preserved/optional implementations, not a mandatory model runtime. The Vosk speech path also needs a compatible Vosk model directory; the model files are not installed by pip. The separate SpeechRecognition fallback uses an online Google recognition service and requires a working PyAudio installation. PyAudio can be difficult to install on some Python/platform combinations, so it is kept out of the local voice dependency group. The Gemini API variant requires a valid API key and network access. These are not offline inference engines.
+### Compatibility note
 
-D-LLM and arcade sources are preserved applications and may need individual runtime validation. A dependency manifest does not guarantee that every legacy entry point or feature is currently wired into the shell.
+The manifest describes the complete package set identified in the checked-in source at this repository state. It does not guarantee that every package has a prebuilt wheel for every Python version or platform. PyAudio and Vosk are particularly sensitive to Python-version and platform compatibility; Qt WebEngine and PyOpenGL also depend on the host environment. If installation fails on a newer Python release, use a supported Python version for the affected package rather than assuming the failure is a DILARA runtime defect.
 
-For the package-to-module mapping, platform notes, and known optional system requirements, see [Dependency and runtime matrix](docs/DEPENDENCIES.md).
+The D-LLM sources are preserved implementations, not a mandatory model runtime. They may need individual runtime validation, and a successful package installation does not prove that every legacy entry point or feature is currently wired into the shell.
 
 ### Run the tests
 
@@ -221,14 +228,10 @@ DILARA Browser has a persistent profile, cookies, cache, and local history. It i
 DILARA_OS_Prototype/
 ├── main.py                    # Tkinter desktop shell and workspace orchestration
 ├── run_dilara.bat              # Windows launcher
-├── requirements.txt            # Core dependencies
-├── requirements-arcade.txt      # Optional Pygame / OpenGL games
-├── requirements-llm-voice.txt   # Optional legacy voice features
-├── requirements-llm-google.txt  # Optional Gemini API variant
+├── requirements.txt            # Complete Python dependency set
 ├── browser/
 │   ├── browser_app.py          # PyQt6 / Qt WebEngine browser
 │   ├── browser_adapter.py      # Browser process and profile adapter
-│   └── requirements.txt        # Optional browser dependencies
 ├── services/
 │   ├── auth.py                 # Local DILARA account store
 │   ├── vault_manager.py        # Per-user encrypted vault
@@ -253,7 +256,7 @@ DILARA_OS_Prototype/
 - [DILARA Browser integration](docs/DILARA_BROWSER.md)
 - [Multi-user accounts, D-LLM, and app extensibility](docs/MULTIUSER_AND_LLM.md)
 - [Archive audit and legacy-module inventory](docs/ARCHIVE_AUDIT.md)
-- [Dependency and runtime matrix](docs/DEPENDENCIES.md)
+- [Dependency and runtime notes](docs/DEPENDENCIES.md)
 - [Adding applications](apps/README.md)
 
 ---
