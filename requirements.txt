@@ -1,4 +1,4 @@
-# Core vault encryption uses AES-GCM from the cryptography package.
+# Core DILARA desktop shell and per-user vault.
+# Tkinter and the remaining core modules are provided by Python.
 cryptography>=42.0.0
-# The browser has separate optional requirements in browser/requirements.txt.
-Pillow>=10.0
+Pillow>=10.0.0
