@@ -1,0 +1,5 @@
+# Optional SpeechRecognition microphone fallback for preserved D-LLM code.
+# This fallback may send audio to Google's online speech-recognition service.
+# PyAudio is platform-sensitive and may need a matching wheel or local build.
+SpeechRecognition>=3.10.0
+PyAudio>=0.2.14
