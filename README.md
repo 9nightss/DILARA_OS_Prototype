@@ -102,12 +102,13 @@ Install only the groups you need:
 |---|---|---|
 | DILARA Browser | `py -3 -m pip install -r browser/requirements.txt` | PyQt6, PyQt6-WebEngine |
 | D-ARCADE | `py -3 -m pip install -r requirements-arcade.txt` | Pygame, PyOpenGL |
-| D-LLM voice features | `py -3 -m pip install -r requirements-llm-voice.txt` | Vosk, sounddevice, SpeechRecognition, PyAudio, pyttsx3 |
+| D-LLM local voice features | `py -3 -m pip install -r requirements-llm-voice.txt` | Vosk, sounddevice, pyttsx3 |
+| D-LLM online speech fallback | `py -3 -m pip install -r requirements-llm-speech-fallback.txt` | SpeechRecognition, PyAudio |
 | D-LLM Gemini API variant | `py -3 -m pip install -r requirements-llm-google.txt` | google-genai |
 
 The arcade group covers the bundled Pygame games and the OpenGL-based Lightcycle application. Chess uses Pillow, which is already in the core set. Tkinter-based Maze and Tic-tac-toe variants do not need additional packages.
 
-The D-LLM manifests describe preserved/optional implementations, not a mandatory model runtime. The Vosk speech path also needs a compatible Vosk model directory; the model files are not installed by pip. The SpeechRecognition microphone fallback uses an online Google recognition service and requires a working PyAudio installation. The Gemini API variant requires a valid API key and network access. These are not offline inference engines.
+The D-LLM manifests describe preserved/optional implementations, not a mandatory model runtime. The Vosk speech path also needs a compatible Vosk model directory; the model files are not installed by pip. The separate SpeechRecognition fallback uses an online Google recognition service and requires a working PyAudio installation. PyAudio can be difficult to install on some Python/platform combinations, so it is kept out of the local voice dependency group. The Gemini API variant requires a valid API key and network access. These are not offline inference engines.
 
 D-LLM and arcade sources are preserved applications and may need individual runtime validation. A dependency manifest does not guarantee that every legacy entry point or feature is currently wired into the shell.
 
