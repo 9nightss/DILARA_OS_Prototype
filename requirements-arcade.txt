@@ -1,0 +1,5 @@
+# Optional D-ARCADE dependencies.
+# Pygame is used by Tetris, Maze and Lightcycle.
+# PyOpenGL is additionally required by the 3D Lightcycle application.
+pygame>=2.5.0
+PyOpenGL>=3.1.7
