@@ -64,13 +64,14 @@ The shell and its integrations still need broader runtime testing on the target 
 ### Requirements
 
 - Windows 10 or later is the primary target.
-- Python 3.10 or later.
+- Python 3.10 or later, with Tkinter/Tcl support included in the Python installation.
 - pip.
-- Core Python dependencies listed in requirements.txt.
+- A working system OpenGL driver for the 3D Lightcycle application.
+- Audio input/output devices and their operating-system drivers for voice features.
 
-The shell uses Tkinter from the Python installation. Some preserved games have their own runtime requirements; Pillow and/or Pygame may be needed depending on the selected game.
+The repository uses one consolidated Python dependency manifest. It includes packages for the core shell and the bundled Browser, D-ARCADE, and preserved D-LLM implementations. Installing it prepares the Python environment for the complete checked-in package set; it does not mean every optional feature is enabled, configured, or fully integrated.
 
-### Set up
+### Install the complete dependency set
 
 Clone the repository:
 
@@ -79,15 +80,10 @@ git clone https://github.com/9nightss/DILARA_OS_Prototype.git
 cd DILARA_OS_Prototype
 ~~~
 
-Install the core dependencies:
+Install all Python dependencies and launch the shell:
 
 ~~~powershell
 py -3 -m pip install -r requirements.txt
-~~~
-
-Launch DILARA:
-
-~~~powershell
 py -3 main.py
 ~~~
 
@@ -97,17 +93,33 @@ Alternatively, run:
 run_dilara.bat
 ~~~
 
-The batch launcher checks for the core cryptography dependency before starting the shell.
+The root requirements.txt is the single source of truth for third-party Python packages. It covers:
 
-### Optional: DILARA Browser
+| Component | Included packages |
+|---|---|
+| Core shell, vault, and image handling | cryptography, Pillow |
+| DILARA Browser | PyQt6, PyQt6-WebEngine |
+| D-ARCADE | pygame-ce, PyOpenGL |
+| D-LLM local voice features | pyttsx3, vosk, sounddevice |
+| D-LLM microphone fallback | SpeechRecognition; PyAudio on Python below 3.14 |
+| D-LLM Gemini API variant | google-genai |
 
-The browser has a separate dependency set:
+### Runtime assets and platform prerequisites
 
-~~~powershell
-py -3 -m pip install -r browser/requirements.txt
-~~~
+Some requirements are not Python packages and therefore are not installed by pip:
 
-Then launch DILARA and open **BROWSER**. The browser runs as a child process. Its native window is intended to be hosted inside the DILARA workspace on Windows; this behavior must be validated on the target machine.
+- **Tkinter/Tcl:** Must be present in the Python installation. On some Linux distributions it is packaged separately, commonly as python3-tk.
+- **OpenGL driver:** The 3D Lightcycle application needs a working system OpenGL implementation and graphics driver.
+- **Vosk model:** Local speech recognition requires a compatible Vosk model directory downloaded separately.
+- **Audio hardware and drivers:** Microphone and speaker access depend on the host operating system and device configuration.
+- **Ollama/model infrastructure:** The dependency manifest does not install Ollama, model weights, CUDA, or another model-serving runtime.
+- **External services and credentials:** The Gemini API variant requires network access and a configured API key. The preserved SpeechRecognition fallback may send audio to Google's online recognition service.
+
+### Compatibility note
+
+The manifest describes the package set identified in the checked-in source, with interpreter markers where a dependency does not publish a compatible wheel. D-ARCADE uses pygame-ce instead of the original pygame distribution. pygame-ce exposes the same pygame import namespace and publishes Windows wheels for Python 3.14. The original pygame 2.6.1 release does not publish a CPython 3.14 Windows wheel, so pip attempts a source build that may fail on a standard Python 3.14 installation. PyAudio 0.2.14 currently publishes Windows wheels through CPython 3.13, so its requirement is conditionally skipped on Python 3.14 and later. Consequently, the legacy SpeechRecognition microphone path that depends on PyAudio is not provisioned by this manifest on Python 3.14+. Vosk publishes a generic Python-tagged Windows x86-64 wheel, but its native runtime and model still require validation. Qt WebEngine and PyOpenGL also depend on the host environment.
+
+The D-LLM sources are preserved implementations, not a mandatory model runtime. They may need individual runtime validation, and a successful package installation does not prove that every legacy entry point or feature is currently wired into the shell.
 
 ### Run the tests
 
@@ -216,11 +228,10 @@ DILARA Browser has a persistent profile, cookies, cache, and local history. It i
 DILARA_OS_Prototype/
 ├── main.py                    # Tkinter desktop shell and workspace orchestration
 ├── run_dilara.bat              # Windows launcher
-├── requirements.txt            # Core dependencies
+├── requirements.txt            # Complete Python dependency set
 ├── browser/
 │   ├── browser_app.py          # PyQt6 / Qt WebEngine browser
 │   ├── browser_adapter.py      # Browser process and profile adapter
-│   └── requirements.txt        # Optional browser dependencies
 ├── services/
 │   ├── auth.py                 # Local DILARA account store
 │   ├── vault_manager.py        # Per-user encrypted vault
@@ -245,6 +256,7 @@ DILARA_OS_Prototype/
 - [DILARA Browser integration](docs/DILARA_BROWSER.md)
 - [Multi-user accounts, D-LLM, and app extensibility](docs/MULTIUSER_AND_LLM.md)
 - [Archive audit and legacy-module inventory](docs/ARCHIVE_AUDIT.md)
+- [Dependency and runtime notes](docs/DEPENDENCIES.md)
 - [Adding applications](apps/README.md)
 
 ---
