@@ -1,6 +1,0 @@
-# Optional local voice dependencies for preserved D-LLM implementations.
-# Vosk is the local speech-recognition path; download a compatible model separately.
-# sounddevice supplies microphone audio; pyttsx3 supplies local text-to-speech.
-pyttsx3>=2.90
-vosk>=0.3.45
-sounddevice>=0.4.6
