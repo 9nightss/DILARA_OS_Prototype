@@ -1,0 +1,9 @@
+# Optional voice dependencies for preserved D-LLM implementations.
+# Vosk is the local speech-recognition path; download a compatible model separately.
+# SpeechRecognition is a fallback path and may use Google's online recognition service.
+# Its microphone backend requires PyAudio, which can need platform-specific setup.
+pyttsx3>=2.90
+vosk>=0.3.45
+sounddevice>=0.4.6
+SpeechRecognition>=3.10.0
+PyAudio>=0.2.14
