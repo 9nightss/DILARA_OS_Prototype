@@ -20,13 +20,13 @@ Do not create separate per-module requirements files. When a bundled tool adds o
 | Pillow | Core shell, bundled Chess applications | Image loading/display, wallpaper formats, chess-piece assets |
 | PyQt6 | DILARA Browser | Browser application UI |
 | PyQt6-WebEngine | DILARA Browser | Embedded web engine |
-| pygame | D-ARCADE | Pygame-based Tetris, Maze, and Lightcycle applications |
+| pygame-ce | D-ARCADE | Pygame-compatible runtime for Tetris, Maze, and Lightcycle; imported by source as pygame |
 | PyOpenGL | 3D Lightcycle | OpenGL rendering |
 | pyttsx3 | Preserved D-LLM voice implementation | Local text-to-speech |
 | vosk | Preserved D-LLM voice implementation | Local speech recognition |
 | sounddevice | Preserved D-LLM voice implementation | Microphone audio input |
 | SpeechRecognition | Preserved D-LLM microphone fallback | Speech-recognition interface; configured path may use Google's online service |
-| PyAudio | Preserved D-LLM microphone fallback | Microphone capture backend |
+| PyAudio | Preserved D-LLM microphone fallback | Microphone capture backend; conditional on Python below 3.14 |
 | google-genai | Preserved Gemini API variant | Gemini API client; requires network access and an API key |
 
 ## Non-pip prerequisites and assets
@@ -43,7 +43,9 @@ A Python requirements file cannot install or configure operating-system componen
 ## Compatibility and scope
 
 - The manifest records dependencies observed in the repository source; it is not a guarantee that every preserved application is fully integrated or runnable.
-- PyAudio and Vosk can be sensitive to Python version and platform, and compatible wheels may not be available for every environment. Qt WebEngine and PyOpenGL also depend on the host platform and graphics stack.
+- D-ARCADE uses pygame-ce, a maintained Pygame-compatible distribution. Its installed module is still imported as pygame. This avoids the original pygame 2.6.1 source-build failure on Python 3.14, for which the original distribution does not publish a matching Windows wheel.
+- PyAudio 0.2.14 publishes Windows wheels through CPython 3.13, not CPython 3.14. Its requirement is therefore marked for Python versions below 3.14. On Python 3.14+, SpeechRecognition may install, but its PyAudio-backed microphone path is not installed by this manifest.
+- Vosk 0.3.45 publishes a generic Python-tagged Windows x86-64 wheel, but its native runtime and separately downloaded model still need validation. Qt WebEngine and PyOpenGL also depend on the host platform and graphics stack.
 - If an optional package fails to install on a newer Python version, validate that package's supported Python versions and use a compatible interpreter where necessary.
 - Installing all packages does not enable every optional feature, download model assets, supply API credentials, or prove runtime compatibility.
 - Modules that use only Python standard-library functionality do not need additional entries in requirements.txt.
