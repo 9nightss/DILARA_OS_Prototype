@@ -1,51 +1,50 @@
-# DILARA dependency and runtime matrix
+# DILARA dependency and runtime notes
 
-This file maps third-party Python packages to the bundled tools that use them. It is intentionally split into install groups: the core desktop shell should not require every optional sub-application.
+## Single source of truth
 
-## Core shell
+The repository uses one consolidated Python dependency manifest: the root requirements.txt. It contains the complete third-party package set identified in the checked-in source for the current repository state, including core shell, Browser, D-ARCADE, and preserved D-LLM dependencies.
 
-Install:
+Install the complete set from the repository root:
 
-```powershell
+~~~powershell
 py -3 -m pip install -r requirements.txt
-```
+~~~
 
-| Package | Used by | Purpose |
+Do not create separate per-module requirements files. When a bundled tool adds or removes a third-party Python import, update the root manifest and this document in the same change.
+
+## Package-to-component mapping
+
+| Package | Component / source | Purpose |
 |---|---|---|
-| `cryptography` | `services/vault_manager.py`, `KOD8_ENC/kod8_stream.py` | AES-GCM vault encryption and the KOD8 stream implementation |
-| `Pillow` | `main.py`, bundled Chess applications | Image loading/display, wallpaper formats, and chess-piece assets |
+| cryptography | Core vault, KOD8 stream | Vault encryption and KOD8 stream implementation |
+| Pillow | Core shell, bundled Chess applications | Image loading/display, wallpaper formats, chess-piece assets |
+| PyQt6 | DILARA Browser | Browser application UI |
+| PyQt6-WebEngine | DILARA Browser | Embedded web engine |
+| pygame | D-ARCADE | Pygame-based Tetris, Maze, and Lightcycle applications |
+| PyOpenGL | 3D Lightcycle | OpenGL rendering |
+| pyttsx3 | Preserved D-LLM voice implementation | Local text-to-speech |
+| vosk | Preserved D-LLM voice implementation | Local speech recognition |
+| sounddevice | Preserved D-LLM voice implementation | Microphone audio input |
+| SpeechRecognition | Preserved D-LLM microphone fallback | Speech-recognition interface; configured path may use Google's online service |
+| PyAudio | Preserved D-LLM microphone fallback | Microphone capture backend |
+| google-genai | Preserved Gemini API variant | Gemini API client; requires network access and an API key |
 
-The desktop shell otherwise relies on Python's standard library, including Tkinter, subprocess, threading, JSON, and filesystem APIs. Tkinter must be present in the Python installation. On Linux distributions it may be packaged separately (commonly as `python3-tk`); Windows users should install Python with Tcl/Tk support.
+## Non-pip prerequisites and assets
 
-## Optional application groups
+A Python requirements file cannot install or configure operating-system components and model assets. These remain separate prerequisites:
 
-| Manifest | Packages | Bundled consumers | Notes |
-|---|---|---|---|
-| `browser/requirements.txt` | PyQt6, PyQt6-WebEngine | `browser/browser_app.py` | Browser child process and Qt WebEngine. Native-window hosting is Windows-specific and still needs target-machine validation. |
-| `requirements-arcade.txt` | Pygame, PyOpenGL | Tetris, Pygame Maze variants, 3D Lightcycle | Pygame handles game windows/input/rendering; PyOpenGL is used by the 3D Lightcycle project. A working system OpenGL driver is also required for that game. |
-| `requirements-llm-voice.txt` | pyttsx3, Vosk, sounddevice | Preserved `legacy_modules/DilaraLLM_demo-main/dilara_core.py` local voice features | Vosk model files must be downloaded separately. Vosk wheels may not be available for every Python version. |
-| `requirements-llm-speech-fallback.txt` | SpeechRecognition, PyAudio | Preserved `dilara_core.py` microphone fallback | SpeechRecognition may use Google's online recognition service. PyAudio is platform-sensitive and may not have a wheel for every Python version. |
-| `requirements-llm-google.txt` | google-genai | Preserved `DilaraLLM_V4.3.py` Gemini API variant | Requires network access and a separately configured API key. This is API-backed, not local/offline inference. |
+- Python and Tkinter/Tcl: the primary target is Windows 10 or later. Install Python with Tcl/Tk support. On some Linux distributions, Tkinter is packaged separately, commonly as python3-tk.
+- OpenGL driver: 3D Lightcycle requires a working system OpenGL implementation and graphics driver.
+- Audio devices and drivers: voice input/output depends on host audio hardware, permissions, and drivers.
+- Vosk model assets: download a compatible Vosk model separately and configure the preserved voice application to use it.
+- Ollama and model infrastructure: not installed by pip or provisioned by this manifest. Model weights, CUDA, and model-serving infrastructure remain separate.
+- External credentials/services: the Gemini API variant requires a configured API key and network access. The SpeechRecognition fallback may transmit audio to Google's online recognition service.
 
-Install an optional group only when using that tool:
+## Compatibility and scope
 
-```powershell
-py -3 -m pip install -r browser/requirements.txt
-py -3 -m pip install -r requirements-arcade.txt
-py -3 -m pip install -r requirements-llm-voice.txt
-py -3 -m pip install -r requirements-llm-speech-fallback.txt
-py -3 -m pip install -r requirements-llm-google.txt
-```
-
-## Modules without additional pip dependencies
-
-The current shell implementations of DSPACE, CYBERSTORM, EYE, CHAOS, Files, Notepad, Stack, app registration, local authentication, and the no-network utility fallback use Python standard-library functionality. KOD8's stream path uses the core `cryptography` dependency. Some resource-opening features also depend on Windows file associations, installed handlers, PowerShell, and the target machine's configuration rather than Python packages.
-
-## Scope and caveats
-
-- These manifests describe dependencies observed in the checked-in source, not a guarantee that every legacy application is fully integrated or currently runnable.
-- The D-LLM sources are preserved variants. The manifests do not install model weights, Vosk model data, Ollama, CUDA, or other model-serving infrastructure.
-- The online SpeechRecognition fallback and Gemini API variant require network access. The Vosk path can perform local speech recognition when its model assets and audio input are configured. The SpeechRecognition microphone path also requires PyAudio, which is intentionally isolated in its own optional manifest because its installation is platform- and Python-version-sensitive.
-- Python package compatibility varies by Python version and platform, especially for PyAudio, Vosk, Qt WebEngine, and OpenGL. Validate optional groups in the target environment before treating them as supported.
-- No dependency manifest can supply OS-level components such as Tcl/Tk, audio devices/drivers, OpenGL drivers, PowerShell, or Windows native window-management APIs.
-- Root `requirements.txt` is the minimum supported install set for the core shell. Do not install every optional group by default.
+- The manifest records dependencies observed in the repository source; it is not a guarantee that every preserved application is fully integrated or runnable.
+- PyAudio and Vosk can be sensitive to Python version and platform, and compatible wheels may not be available for every environment. Qt WebEngine and PyOpenGL also depend on the host platform and graphics stack.
+- If an optional package fails to install on a newer Python version, validate that package's supported Python versions and use a compatible interpreter where necessary.
+- Installing all packages does not enable every optional feature, download model assets, supply API credentials, or prove runtime compatibility.
+- Modules that use only Python standard-library functionality do not need additional entries in requirements.txt.
+- The no-network utility fallback is distinct from the preserved Gemini API client and online SpeechRecognition fallback.
