@@ -99,9 +99,9 @@ The root requirements.txt is the single source of truth for third-party Python p
 |---|---|
 | Core shell, vault, and image handling | cryptography, Pillow |
 | DILARA Browser | PyQt6, PyQt6-WebEngine |
-| D-ARCADE | pygame, PyOpenGL |
+| D-ARCADE | pygame-ce, PyOpenGL |
 | D-LLM local voice features | pyttsx3, vosk, sounddevice |
-| D-LLM microphone fallback | SpeechRecognition, PyAudio |
+| D-LLM microphone fallback | SpeechRecognition; PyAudio on Python below 3.14 |
 | D-LLM Gemini API variant | google-genai |
 
 ### Runtime assets and platform prerequisites
@@ -117,7 +117,7 @@ Some requirements are not Python packages and therefore are not installed by pip
 
 ### Compatibility note
 
-The manifest describes the complete package set identified in the checked-in source at this repository state. It does not guarantee that every package has a prebuilt wheel for every Python version or platform. PyAudio and Vosk are particularly sensitive to Python-version and platform compatibility; Qt WebEngine and PyOpenGL also depend on the host environment. If installation fails on a newer Python release, use a supported Python version for the affected package rather than assuming the failure is a DILARA runtime defect.
+The manifest describes the package set identified in the checked-in source, with interpreter markers where a dependency does not publish a compatible wheel. D-ARCADE uses pygame-ce instead of the original pygame distribution. pygame-ce exposes the same pygame import namespace and publishes Windows wheels for Python 3.14. The original pygame 2.6.1 release does not publish a CPython 3.14 Windows wheel, so pip attempts a source build that may fail on a standard Python 3.14 installation. PyAudio 0.2.14 currently publishes Windows wheels through CPython 3.13, so its requirement is conditionally skipped on Python 3.14 and later. Consequently, the legacy SpeechRecognition microphone path that depends on PyAudio is not provisioned by this manifest on Python 3.14+. Vosk publishes a generic Python-tagged Windows x86-64 wheel, but its native runtime and model still require validation. Qt WebEngine and PyOpenGL also depend on the host environment.
 
 The D-LLM sources are preserved implementations, not a mandatory model runtime. They may need individual runtime validation, and a successful package installation does not prove that every legacy entry point or feature is currently wired into the shell.
 
