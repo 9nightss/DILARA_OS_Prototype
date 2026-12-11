@@ -64,13 +64,13 @@ The shell and its integrations still need broader runtime testing on the target 
 ### Requirements
 
 - Windows 10 or later is the primary target.
-- Python 3.10 or later.
+- Python 3.10 or later, with Tkinter included in the Python installation.
 - pip.
-- Core Python dependencies listed in requirements.txt.
+- Core dependencies from `requirements.txt`.
 
-The shell uses Tkinter from the Python installation. Some preserved games have their own runtime requirements; Pillow and/or Pygame may be needed depending on the selected game.
+DİLARA deliberately separates the desktop shell from optional sub-applications. Install only the groups required by the tools you intend to run; optional modules are launched separately and do not all need to be installed for the shell to start.
 
-### Set up
+### Set up the core environment
 
 Clone the repository:
 
@@ -79,15 +79,10 @@ git clone https://github.com/9nightss/DILARA_OS_Prototype.git
 cd DILARA_OS_Prototype
 ~~~
 
-Install the core dependencies:
+Install the core dependencies and launch the shell:
 
 ~~~powershell
 py -3 -m pip install -r requirements.txt
-~~~
-
-Launch DILARA:
-
-~~~powershell
 py -3 main.py
 ~~~
 
@@ -97,17 +92,26 @@ Alternatively, run:
 run_dilara.bat
 ~~~
 
-The batch launcher checks for the core cryptography dependency before starting the shell.
+The core set contains `cryptography` for the per-user vault and `Pillow` for image handling and selected bundled applications. Tkinter and the other standard-library modules are supplied by Python.
 
-### Optional: DILARA Browser
+### Optional sub-application dependencies
 
-The browser has a separate dependency set:
+Install only the groups you need:
 
-~~~powershell
-py -3 -m pip install -r browser/requirements.txt
-~~~
+| Toolset | Install command | Main third-party packages |
+|---|---|---|
+| DILARA Browser | `py -3 -m pip install -r browser/requirements.txt` | PyQt6, PyQt6-WebEngine |
+| D-ARCADE | `py -3 -m pip install -r requirements-arcade.txt` | Pygame, PyOpenGL |
+| D-LLM voice features | `py -3 -m pip install -r requirements-llm-voice.txt` | Vosk, sounddevice, SpeechRecognition, PyAudio, pyttsx3 |
+| D-LLM Gemini API variant | `py -3 -m pip install -r requirements-llm-google.txt` | google-genai |
 
-Then launch DILARA and open **BROWSER**. The browser runs as a child process. Its native window is intended to be hosted inside the DILARA workspace on Windows; this behavior must be validated on the target machine.
+The arcade group covers the bundled Pygame games and the OpenGL-based Lightcycle application. Chess uses Pillow, which is already in the core set. Tkinter-based Maze and Tic-tac-toe variants do not need additional packages.
+
+The D-LLM manifests describe preserved/optional implementations, not a mandatory model runtime. The Vosk speech path also needs a compatible Vosk model directory; the model files are not installed by pip. The SpeechRecognition microphone fallback uses an online Google recognition service and requires a working PyAudio installation. The Gemini API variant requires a valid API key and network access. These are not offline inference engines.
+
+D-LLM and arcade sources are preserved applications and may need individual runtime validation. A dependency manifest does not guarantee that every legacy entry point or feature is currently wired into the shell.
+
+For the package-to-module mapping, platform notes, and known optional system requirements, see [Dependency and runtime matrix](docs/DEPENDENCIES.md).
 
 ### Run the tests
 
@@ -217,6 +221,9 @@ DILARA_OS_Prototype/
 ├── main.py                    # Tkinter desktop shell and workspace orchestration
 ├── run_dilara.bat              # Windows launcher
 ├── requirements.txt            # Core dependencies
+├── requirements-arcade.txt      # Optional Pygame / OpenGL games
+├── requirements-llm-voice.txt   # Optional legacy voice features
+├── requirements-llm-google.txt  # Optional Gemini API variant
 ├── browser/
 │   ├── browser_app.py          # PyQt6 / Qt WebEngine browser
 │   ├── browser_adapter.py      # Browser process and profile adapter
@@ -245,6 +252,7 @@ DILARA_OS_Prototype/
 - [DILARA Browser integration](docs/DILARA_BROWSER.md)
 - [Multi-user accounts, D-LLM, and app extensibility](docs/MULTIUSER_AND_LLM.md)
 - [Archive audit and legacy-module inventory](docs/ARCHIVE_AUDIT.md)
+- [Dependency and runtime matrix](docs/DEPENDENCIES.md)
 - [Adding applications](apps/README.md)
 
 ---
