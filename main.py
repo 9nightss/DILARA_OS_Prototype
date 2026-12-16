@@ -75,6 +75,7 @@ MODULES = [
 
 # DSPACE, FTP and THE EYE are native resource directories, not batch-launched applications.
 RESOURCE_KEYS = {"DSPACE LIST", "FTP LIST", "THE EYE"}
+MODULE_DISPLAY_NAMES = {"DSPACE LIST": "DSPACE", "FTP LIST": "FTP"}
 
 # Container classes: modules that hold an editable list of side-app buttons ("app folders").
 # The lists are stored per user inside the vault. These defaults are added once, on first use,
@@ -118,7 +119,8 @@ class DesktopWindow:
         self.titlebar.pack(fill="x")
         self.titlebar.pack_propagate(False)
         tk.Label(self.titlebar, text="  ◈", bg=PANEL_2, fg=ACCENT, font=("Segoe UI", 11, "bold")).pack(side="left")
-        self.title_label = tk.Label(self.titlebar, text=f" {self.key}  /  {self.subtitle}", bg=PANEL_2, fg=TEXT, font=("Segoe UI Semibold", 9))
+        display_name = MODULE_DISPLAY_NAMES.get(self.key, self.key)
+        self.title_label = tk.Label(self.titlebar, text=f" {display_name}  /  {self.subtitle}", bg=PANEL_2, fg=TEXT, font=("Segoe UI Semibold", 9))
         self.title_label.pack(side="left", fill="y")
         controls = tk.Frame(self.titlebar, bg=PANEL_2)
         controls.pack(side="right", padx=5)
@@ -584,7 +586,7 @@ class DilaraApp:
         """Build functional first-pass workspaces while keeping the shell window manager shared."""
         key = win.key
         body = win.body
-        tk.Label(body, text=key, bg=PANEL, fg=ACCENT, font=("Segoe UI", 22, "bold")).pack(anchor="w")
+        tk.Label(body, text=MODULE_DISPLAY_NAMES.get(key, key), bg=PANEL, fg=ACCENT, font=("Segoe UI", 22, "bold")).pack(anchor="w")
         tk.Label(body, text=win.subtitle.upper(), bg=PANEL, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(1, 10))
         if key in RESOURCE_KEYS:
             self._build_resource_workspace(win)
@@ -1406,7 +1408,8 @@ class DilaraApp:
                     for entry in store.entries(key):
                         missing = store.status(entry) == "missing"
                         row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24, 6))
-                        item = tk.Button(row, text=("⚠ " if missing else "· ") + clip(entry["name"]),
+                        entry_name = MODULE_DISPLAY_NAMES.get(entry.get("target"), entry["name"]) if entry.get("kind") == "module" else entry["name"]
+                        item = tk.Button(row, text=("⚠ " if missing else "· ") + clip(entry_name),
                                          command=lambda k=key, e=entry: self.launch_folder_entry(k, e), bg=bg,
                                          fg=WARN if missing else MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
                                          relief="flat", bd=0, anchor="w", padx=8, pady=5, font=("Segoe UI", 9), cursor="hand2")
