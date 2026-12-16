@@ -32,7 +32,7 @@ The table describes the current prototype, not a promise that every planned feat
 | Workspace | Purpose | Current implementation |
 |---|---|---|
 | **DSPACE** | Country/region-based network and resource directory | Local JSON registry; add, remove, and open saved URLs |
-| **CYBERSTORM** | FTP and remote-resource directory | Separate local registry and external-handler launch; not a full FTP client |
+| **FTP** | FTP and remote-resource directory | Separate local registry and external-handler launch; not a full FTP client |
 | **EYE** | Camera and stream registry | Stores labeled camera URLs and opens them through system handlers; in-shell multi-feed decoding is future work |
 | **KOD8** | Cryptographic workspace | Preserved standalone CL1–CL8 application, launched separately; also connected to the activity-log interface through an adapter |
 | **D-ARCADE** | Game library | Launches preserved Chess, Lightcycle, Tetris, Maze, and Tic-tac-toe projects as separate processes |
@@ -219,7 +219,7 @@ DILARA Browser has a persistent profile, cookies, cache, and local history. It i
 ### Other boundaries
 
 - EYE currently stores and opens stream URLs; it does not decode a camera matrix inside DILARA.
-- CYBERSTORM is a resource registry, not a complete FTP session manager.
+- FTP is a resource registry, not a complete FTP session manager.
 - D-LLM is a work in progress. Its optional SpeechRecognition fallback uses Google's online recognition service; Vosk can be used locally when a compatible model is installed.
 - The administrator terminal is a separate elevated PowerShell window and always requires explicit confirmation and UAC approval.
 - Legacy utilities with destructive system or storage effects are not integrated into default shell actions.
