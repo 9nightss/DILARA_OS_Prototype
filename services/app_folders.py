@@ -107,8 +107,6 @@ class AppFolderStore:
             if folder["parent"] not in valid_folder_keys or folder["parent"] == folder["key"]:
                 folder["parent"] = None
         data["layout"] = {"order": order, "expanded": expanded, "folders": folders}
-
-        data["layout"] = {"order": order, "expanded": expanded, "folders": folders}
         return data
 
     def _save(self, data: dict) -> None:
