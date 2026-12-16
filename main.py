@@ -1327,8 +1327,10 @@ class DilaraApp:
         top = tk.Toplevel(self.root); top.title(f"Add app to {title or container}"); top.geometry("540x420")
         top.configure(bg=BG); top.transient(self.root)
         tk.Label(top, text=f"ADD TO {(title or container).upper()}", bg=BG, fg=ACCENT, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=16, pady=(14, 8))
-        types = {"Program or script (.py, .bat, .exe)": "file", "Web link": "url", "Folder": "folder",
-                 "DILARA module": "module", "Added app (from Apps / Users)": "registry"}
+        types = {"Web link": "url", "Folder": "folder", "DILARA module": "module"}
+        if self.user.get("role") == "admin":
+            types = {"Program or script (.py, .bat, .exe)": "file", **types,
+                     "Added app (from Apps / Users)": "registry"}
         type_var = tk.StringVar(value=next(iter(types)))
         ttk.Combobox(top, textvariable=type_var, values=list(types), state="readonly", width=44).pack(anchor="w", padx=16)
         target_var, name_var, note_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -1451,7 +1453,7 @@ class DilaraApp:
         folders = {f["key"]: f for f in store.folders()}
         hidden = store.hidden_modules()
         roots = [key for key, folder in folders.items() if folder.get("parent") is None]
-        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + roots
+        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + ["HUB"] + roots
         return folders, default
 
     def _popup_menu(self, items, event):
@@ -1523,6 +1525,22 @@ class DilaraApp:
         for key in store.order(default):
             if key in folders:
                 render_folder(key)
+            elif key == "HUB":
+                head = tk.Frame(inner, bg=bg); head.pack(fill="x", padx=6, pady=(8, 1))
+                tk.Label(head, text="HUB SHORTCUTS", bg=bg, fg=ACCENT,
+                         font=("Consolas", 7, "bold")).pack(side="left", padx=8)
+                tk.Button(head, text="+", command=lambda: self._open_add_app_dialog("HUB", self._notify_folders_changed, "Hub"),
+                          bg=bg, fg=ACCENT, relief="flat", bd=0, width=3).pack(side="right")
+                for entry in store.entries("HUB"):
+                    missing = store.status(entry) == "missing"
+                    row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(18, 6))
+                    item = tk.Button(row, text=("! " if missing else "· ") + clip(entry["name"], 21),
+                                     command=lambda e=entry: self.launch_folder_entry("HUB", e), bg=bg,
+                                     fg=WARN if missing else MUTED, activebackground=PANEL_2,
+                                     activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                                     padx=8, pady=4, font=("Segoe UI", 8), cursor="hand2")
+                    item.pack(fill="x")
+                    item.bind("<Button-3>", lambda ev, e=entry: self._sidebar_entry_menu("HUB", e, ev))
             else:
                 button = tk.Button(inner, text=f"◈  {key}", command=lambda k=key: self.open_module(k),
                                    bg=bg, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
@@ -1625,10 +1643,9 @@ class DilaraApp:
 
     def _delete_sidebar_folder(self, key):
         folders, _default = self._sidebar_layout()
-        count = len(self._folder_store().entries(key))
-        if not messagebox.askyesno("Delete folder", f"Delete the folder “{folders[key]['title']}”?\n\n"
-                                   f"Its {count} shortcut(s) are removed; the apps themselves are not touched and "
-                                   "modules return to the main list."):
+        if not messagebox.askyesno("Delete folder", f"Delete the folder tree “{folders[key]['title']}”?\n\n"
+                                   "Shortcuts in this folder and all nested folders are removed. The underlying "
+                                   "applications and files are not deleted; DILARA modules return to the hub."):
             return
         try:
             self._folder_store().delete_folder(key)
