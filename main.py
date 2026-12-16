@@ -446,8 +446,7 @@ class DilaraApp:
                  font=("Consolas", 7)).pack(side="right", padx=12)
         self._select_hub_module("DSPACE LIST")
 
-    @staticmethod
-    def _hub_resource_count(filename):
+    def _hub_resource_count(self, filename):
         try:
             path = self.user_dir / "resources" / filename
             data = json.loads(path.read_text(encoding="utf-8"))
