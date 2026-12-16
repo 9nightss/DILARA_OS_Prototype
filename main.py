@@ -357,6 +357,9 @@ class DilaraApp:
         if frame is not None and frame.winfo_exists():
             frame.destroy()
         self._build_hub_overview()
+        for window in self.windows.values():
+            if not window.minimized:
+                window.frame.lift()
 
     def _build_hub_overview(self):
         """Persistent hub overview: live directory snippets and quick workspace access."""
