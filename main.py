@@ -367,59 +367,167 @@ class DilaraApp:
                 window.frame.lift()
 
     def _build_hub_overview(self):
-        """Persistent hub overview: live directory snippets and quick workspace access."""
+        """Atlas-inspired hub: radial module selector, contextual detail rail and command strip."""
         frame = tk.Frame(self.desktop, bg=BG)
-        frame.place(relx=0.045, rely=0.055, relwidth=0.91, relheight=0.88)
+        frame.place(relx=0.025, rely=0.035, relwidth=0.95, relheight=0.93)
         self.hub_overview = frame
-        top = tk.Frame(frame, bg=BG)
-        top.pack(fill="x", pady=(4, 16))
-        tk.Label(top, text="DILARA // CORE HUB", bg=BG, fg=ACCENT,
-                 font=("Consolas", 17, "bold")).pack(anchor="w")
-        tk.Label(top, text="RESOURCE OVERVIEW  /  LOCAL SESSION", bg=BG, fg=MUTED,
-                 font=("Consolas", 8)).pack(anchor="w", pady=(3, 0))
-        cards = tk.Frame(frame, bg=BG)
-        cards.pack(fill="x")
-        definitions = [
-            ("DSPACE LIST", "DSPACE", "dspace_resources.json", "RESEARCH & REPOSITORIES"),
-            ("FTP LIST", "FTP", "ftp_resources.json", "REMOTE RESOURCE DIRECTORY"),
-            ("THE EYE", "THE EYE", "cameras.json", "CAMERA & STREAM DIRECTORY"),
-        ]
-        for key, title, filename, subtitle in definitions:
-            card = tk.Frame(cards, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
-            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
-            tk.Label(card, text=title, bg=PANEL, fg=ACCENT, font=("Consolas", 12, "bold")).pack(anchor="w")
-            tk.Label(card, text=subtitle, bg=PANEL, fg=MUTED, font=("Consolas", 7)).pack(anchor="w", pady=(2, 8))
-            path = self.user_dir / "resources" / filename
-            try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
-                items = raw if isinstance(raw, list) else []
-            except (OSError, json.JSONDecodeError):
-                items = []
-            if not items:
-                tk.Label(card, text="NO REGISTERED RESOURCES", bg=PANEL, fg=MUTED,
-                         font=("Consolas", 8)).pack(anchor="w", pady=(4, 10))
-            for item in items[:3]:
-                row = tk.Frame(card, bg=PANEL_2, padx=7, pady=5)
-                row.pack(fill="x", pady=2)
-                caption = f"{item.get('country', 'Global')}  /  {item.get('label', 'Unnamed')}"
-                tk.Label(row, text=caption[:42], bg=PANEL_2, fg=TEXT,
-                         font=("Segoe UI", 8), anchor="w").pack(fill="x")
-                tk.Button(row, text="OPEN ↗", command=lambda u=item.get("url", ""), k=key: self._open_resource_url(u, k),
-                          bg=PANEL_2, fg=ACCENT, activebackground=BORDER, relief="flat", bd=0,
-                          font=("Consolas", 7), anchor="w").pack(anchor="w")
-            tk.Button(card, text="OPEN DIRECTORY  →", command=lambda k=key: self.open_module(k),
-                      bg="#1b3038", fg=ACCENT, activebackground=BORDER, relief="flat",
-                      padx=9, pady=6, font=("Consolas", 8)).pack(anchor="w", pady=(9, 0))
-        quick = tk.Frame(frame, bg=BG)
-        quick.pack(fill="x", pady=(18, 0))
-        tk.Label(quick, text="WORKSPACES", bg=BG, fg=MUTED,
-                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(0, 7))
-        for key, label in (("D-ARCADE", "D-ARCADE"), ("D-LLM", "D-LLM"),
-                           ("BROWSER", "BROWSER"), ("D-TERMINAL", "TERMINAL"),
-                           ("NOTEPAD", "NOTEPAD"), ("KOD8", "KOD8")):
-            tk.Button(quick, text=label, command=lambda k=key: self.open_module(k),
-                      bg=PANEL, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
-                      relief="flat", padx=12, pady=8, font=("Consolas", 8)).pack(side="left", padx=(0, 7))
+
+        header = tk.Frame(frame, bg=BG)
+        header.pack(fill="x", pady=(3, 12))
+        tk.Label(header, text="DILARA", bg=BG, fg=TEXT,
+                 font=("Segoe UI Semibold", 22)).pack(side="left")
+        tk.Label(header, text="  /  DESKTOP ENVIRONMENT 5.0", bg=BG, fg=ACCENT,
+                 font=("Consolas", 9)).pack(side="left", pady=(8, 0))
+        tk.Label(header, text="LOCAL SESSION  •  NO AUTO-ELEVATION", bg=BG, fg=MUTED,
+                 font=("Consolas", 8)).pack(side="right", pady=(8, 0))
+
+        body = tk.Frame(frame, bg=BG)
+        body.pack(fill="both", expand=True)
+        selector_panel = tk.Frame(body, bg=BG)
+        selector_panel.pack(side="left", fill="both", expand=True)
+        tk.Label(selector_panel, text="MODULE ATLAS", bg=BG, fg=MUTED,
+                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(0, 5))
+        self.hub_canvas = tk.Canvas(selector_panel, bg=BG, highlightthickness=0, bd=0)
+        self.hub_canvas.pack(fill="both", expand=True)
+        self.hub_canvas.bind("<Configure>", lambda _e: self._draw_hub_selector())
+
+        detail = tk.Frame(body, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, width=285)
+        detail.pack(side="right", fill="y", padx=(12, 0))
+        detail.pack_propagate(False)
+        tk.Label(detail, text="SELECTED WORKSPACE", bg=PANEL, fg=MUTED,
+                 font=("Consolas", 8, "bold")).pack(anchor="w", padx=17, pady=(18, 10))
+        self.hub_detail_name = tk.Label(detail, text="CORE", bg=PANEL, fg=ACCENT,
+                                        font=("Segoe UI Semibold", 21), wraplength=245, justify="left")
+        self.hub_detail_name.pack(anchor="w", padx=17)
+        self.hub_detail_subtitle = tk.Label(detail, text="DESKTOP ENVIRONMENT", bg=PANEL, fg=MUTED,
+                                            font=("Consolas", 8), wraplength=245, justify="left")
+        self.hub_detail_subtitle.pack(anchor="w", padx=17, pady=(4, 14))
+        tk.Frame(detail, bg=BORDER, height=1).pack(fill="x", padx=17, pady=(0, 14))
+        self.hub_detail_description = tk.Label(detail, text="Choose a module from the atlas to inspect its workspace.",
+                                               bg=PANEL, fg=TEXT, font=("Segoe UI", 10),
+                                               wraplength=245, justify="left", anchor="nw")
+        self.hub_detail_description.pack(fill="both", expand=True, padx=17)
+        self.hub_open_button = tk.Button(detail, text="OPEN WORKSPACE  ↗",
+                                          command=lambda: self.open_module(getattr(self, "_hub_selected", "DSPACE LIST")),
+                                          bg=ACCENT, fg="#071014", activebackground="#83CAD4",
+                                          relief="flat", bd=0, padx=12, pady=10,
+                                          font=("Consolas", 8, "bold"), cursor="hand2")
+        self.hub_open_button.pack(fill="x", padx=17, pady=17)
+
+        resources = tk.Frame(frame, bg=BG)
+        resources.pack(fill="x", pady=(10, 8))
+        self._hub_resource_labels = {}
+        for key, title, filename in (
+            ("DSPACE LIST", "DSPACE", "dspace_resources.json"),
+            ("FTP LIST", "FTP", "ftp_resources.json"),
+            ("THE EYE", "THE EYE", "cameras.json"),
+        ):
+            card = tk.Frame(resources, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=10, pady=7)
+            card.pack(side="left", fill="x", expand=True, padx=(0, 7))
+            tk.Label(card, text=title, bg=PANEL, fg=ACCENT, font=("Consolas", 8, "bold")).pack(anchor="w")
+            count = self._hub_resource_count(filename)
+            label = tk.Label(card, text=f"{count:02d} REGISTERED  /  OPEN DIRECTORY ↗",
+                             bg=PANEL, fg=MUTED, font=("Consolas", 7), cursor="hand2")
+            label.pack(anchor="w", pady=(3, 0))
+            label.bind("<Button-1>", lambda _e, k=key: self.open_module(k))
+            self._hub_resource_labels[key] = (label, filename)
+
+        command = tk.Frame(frame, bg=HEADER, highlightbackground=BORDER, highlightthickness=1)
+        command.pack(fill="x")
+        tk.Label(command, text="dilara >", bg=HEADER, fg=ACCENT,
+                 font=("Consolas", 9, "bold")).pack(side="left", padx=(12, 5), pady=8)
+        self.hub_command_var = tk.StringVar()
+        command_entry = tk.Entry(command, textvariable=self.hub_command_var, bg=HEADER, fg=TEXT,
+                                 insertbackground=ACCENT, relief="flat", bd=0,
+                                 font=("Consolas", 9))
+        command_entry.pack(side="left", fill="x", expand=True, pady=8)
+        command_entry.bind("<Return>", self._hub_command)
+        tk.Label(command, text="ENTER  /  OPEN MODULE", bg=HEADER, fg=MUTED,
+                 font=("Consolas", 7)).pack(side="right", padx=12)
+        self._select_hub_module("DSPACE LIST")
+
+    @staticmethod
+    def _hub_resource_count(filename):
+        try:
+            path = DATA_ROOT / "resources" / filename
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return len(data) if isinstance(data, list) else 0
+        except (OSError, json.JSONDecodeError):
+            return 0
+
+    def _select_hub_module(self, key):
+        module = next((m for m in MODULES if m[0] == key), None)
+        if module is None:
+            return
+        self._hub_selected = key
+        if hasattr(self, "hub_detail_name") and self.hub_detail_name.winfo_exists():
+            self.hub_detail_name.configure(text=MODULE_DISPLAY_NAMES.get(key, key))
+            self.hub_detail_subtitle.configure(text=module[1].upper())
+            self.hub_detail_description.configure(text=module[2])
+            self.hub_open_button.configure(command=lambda k=key: self.open_module(k))
+        self._draw_hub_selector()
+
+    def _draw_hub_selector(self):
+        canvas = self.__dict__.get("hub_canvas")
+        if canvas is None or not canvas.winfo_exists():
+            return
+        canvas.delete("all")
+        width, height = max(420, canvas.winfo_width()), max(340, canvas.winfo_height())
+        cx, cy = width * 0.48, height * 0.49
+        radius = min(width * 0.34, height * 0.36, 220)
+        for factor, color, line in ((1.0, BORDER, 1), (0.76, "#28383B", 1), (0.48, "#24383B", 1)):
+            r = radius * factor
+            canvas.create_oval(cx-r, cy-r, cx+r, cy+r, outline=color, width=line)
+        canvas.create_oval(cx-49, cy-49, cx+49, cy+49, fill=PANEL, outline=ACCENT, width=2)
+        canvas.create_text(cx, cy-7, text="DILARA", fill=TEXT, font=("Segoe UI Semibold", 12))
+        canvas.create_text(cx, cy+13, text="CORE HUB", fill=MUTED, font=("Consolas", 7))
+        modules = [m for m in MODULES if m[0] not in {"STACK", "FILES"}]
+        for index, module in enumerate(modules):
+            angle = (-math.pi / 2) + (2 * math.pi * index / len(modules))
+            x, y = cx + math.cos(angle) * radius, cy + math.sin(angle) * radius
+            key = module[0]
+            selected = key == getattr(self, "_hub_selected", None)
+            node_r = 34 if selected else 29
+            color = ACCENT if selected else BORDER
+            fill = "#18363C" if selected else PANEL
+            canvas.create_oval(x-node_r, y-node_r, x+node_r, y+node_r,
+                               fill=fill, outline=color, width=2 if selected else 1,
+                               tags=(f"module:{key}",))
+            label = MODULE_DISPLAY_NAMES.get(key, key)
+            canvas.create_text(x, y, text=label, fill=TEXT if selected else MUTED,
+                               font=("Consolas", 7 if len(label) > 9 else 8, "bold" if selected else "normal"),
+                               width=76, tags=(f"module:{key}",))
+            canvas.tag_bind(f"module:{key}", "<Button-1>",
+                            lambda _e, k=key: self._select_hub_module(k))
+        canvas.create_text(12, height-12, text="SELECT A NODE  •  RIGHT-CLICK SIDEBAR ITEMS FOR ACTIONS",
+                           anchor="sw", fill=MUTED, font=("Consolas", 7))
+
+    def _hub_command(self, _event=None):
+        raw = self.hub_command_var.get().strip()
+        self.hub_command_var.set("")
+        parts = raw.split()
+        if not parts:
+            return "break"
+        if parts[0].lower() not in {"open", "launch"} or len(parts) < 2:
+            messagebox.showinfo("DILARA command", "Use: open <module name>", parent=self.root)
+            return "break"
+        requested = " ".join(parts[1:]).casefold()
+        module = next((m for m in MODULES if m[0].casefold() == requested
+                       or MODULE_DISPLAY_NAMES.get(m[0], m[0]).casefold() == requested), None)
+        if module is None:
+            messagebox.showwarning("DILARA command", f"Unknown workspace: {requested}", parent=self.root)
+        else:
+            self.open_module(module[0])
+        return "break"
+
+    def _refresh_hub_overview(self):
+        frame = self.__dict__.get("hub_overview")
+        if frame is not None and frame.winfo_exists():
+            frame.destroy()
+        self._build_hub_overview()
+        for window in self.windows.values():
+            if not window.minimized:
+                window.frame.lift()
 
     def _create_wallpaper_surface(self):
         """Create a static blank-color desktop surface; animation is opt-in via a chosen GIF."""
@@ -1440,6 +1548,19 @@ class DilaraApp:
                           relief="flat", bd=0, anchor="w", padx=8, pady=4,
                           font=("Segoe UI", 8), cursor="hand2").pack(fill="x")
 
+        hub_entries = store.entries("HUB")
+        if hub_entries:
+            tk.Label(inner, text="HUB SHORTCUTS", bg=bg, fg=MUTED, font=("Segoe UI", 7, "bold")).pack(anchor="w", padx=16, pady=(3, 4))
+            for entry in hub_entries:
+                row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=6)
+                item = tk.Button(row, text="·  " + clip(entry["name"]), command=lambda e=entry: self.launch_folder_entry("HUB", e),
+                                 bg=bg, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
+                                 relief="flat", bd=0, anchor="w", padx=12, pady=5, font=("Segoe UI", 9), cursor="hand2")
+                item.pack(fill="x"); item.bind("<Button-3>", lambda ev, e=entry: self._sidebar_entry_menu("HUB", e, ev))
+        tk.Button(inner, text="+  Add app to hub", command=lambda: self._open_add_app_dialog("HUB", self._notify_folders_changed, "HUB"),
+                  bg=bg, fg=ACCENT, activebackground=PANEL_2, activeforeground=ACCENT,
+                  relief="flat", bd=0, anchor="w", padx=16, pady=6, font=("Segoe UI", 8), cursor="hand2").pack(fill="x", padx=6, pady=(2, 6))
+
         for key in store.order(default):
             if key in folders:
                 render_container(key, folders[key]["title"], 0, True)
@@ -1512,7 +1633,8 @@ class DilaraApp:
             items.append(("New subfolder…", lambda: self._new_sidebar_folder(parent=key)))
         if key in folders:
             items.append(("Rename…", lambda: self._rename_sidebar_folder(key)))
-        items += [(None, None), ("Move up", lambda: self._sidebar_move(key, -1)), ("Move down", lambda: self._sidebar_move(key, 1))]
+        parent = folders[key].get("parent") if key in folders else None
+        items += [(None, None), ("Move up", lambda: self._sidebar_move(key, -1, parent)), ("Move down", lambda: self._sidebar_move(key, 1, parent))]
         if key in folders:
             items += [(None, None), ("Delete folder…", lambda: self._delete_sidebar_folder(key))]
         self._popup_menu(items, event)
