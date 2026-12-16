@@ -352,6 +352,12 @@ class DilaraApp:
         webbrowser.open(url)
         self._record_activity("resource_opened", key)
 
+    def _refresh_hub_overview(self):
+        frame = self.__dict__.get("hub_overview")
+        if frame is not None and frame.winfo_exists():
+            frame.destroy()
+        self._build_hub_overview()
+
     def _build_hub_overview(self):
         """Persistent hub overview: live directory snippets and quick workspace access."""
         frame = tk.Frame(self.desktop, bg=BG)
@@ -992,40 +998,6 @@ class DilaraApp:
         tk.Label(body, text="Files are staged in the active session and encrypted into the user's .dvault container when signing out. Do not force-close DILARA while files are being saved.",
                  bg=PANEL, fg=WARN, font=("Segoe UI", 8), wraplength=500, justify="left").pack(anchor="w", pady=(8, 0))
 
-    def _build_resource_launcher(self, win):
-        body = win.body
-        app_path = RESOURCE_APPS[win.key]
-        tk.Label(body, text=f"{win.key} // {win.subtitle.upper()}", bg=PANEL, fg=TEXT,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        tk.Label(body, text=f"{win.description} This tab is a launcher; the app runs as a separate process.",
-                 bg=PANEL, fg=MUTED, font=("Segoe UI", 9), wraplength=490, justify="left").pack(anchor="w", pady=(4, 10))
-        found = app_path.is_file()
-        tk.Label(body, text=f"ENTRY POINT (temporary)\n{app_path}", bg=PANEL, fg=MUTED,
-                 font=("Consolas", 8), justify="left", wraplength=490).pack(anchor="w")
-        tk.Label(body, text="STATUS  \u2022  " + ("Entry point found" if found else "Entry point not found yet"),
-                 bg=PANEL, fg=ACCENT if found else WARN, font=("Consolas", 8)).pack(anchor="w", pady=(6, 10))
-        tk.Button(body, text="Launch the App", command=lambda k=win.key: self.launch_resource_app(k),
-                  bg=ACCENT, fg="#071014", activebackground="#7ce7dc", relief="flat",
-                  padx=14, pady=8, font=("Segoe UI Semibold", 9), cursor="hand2").pack(anchor="w")
-
-    def launch_resource_app(self, module_key):
-        app_path = RESOURCE_APPS[module_key]
-        if not app_path.is_file():
-            messagebox.showerror(module_key, f"App not found:\n{app_path}")
-            return
-        try:
-            if app_path.suffix.lower() in {".bat", ".cmd"}:
-                if sys.platform != "win32":
-                    messagebox.showerror(module_key, "Batch launchers require Windows.")
-                    return
-                subprocess.Popen([str(app_path)], cwd=str(app_path.parent),
-                                creationflags=subprocess.CREATE_NEW_CONSOLE)
-            else:
-                subprocess.Popen([sys.executable, str(app_path)], cwd=str(app_path.parent))
-            self._record_activity("resource_app_launched", module_key)
-        except OSError as exc:
-            messagebox.showerror(module_key, f"Could not launch {module_key}:\n{exc}")
-
     def launch_admin_powershell(self, status_label=None):
         """Open an elevated PowerShell in its own console after an explicit confirmation.
         Windows shows the UAC prompt; DILARA never elevates silently. Elevated windows cannot be
@@ -1098,13 +1070,14 @@ class DilaraApp:
             if not c or not l or not u.startswith(("http://", "https://", "ftp://", "ftps://", "rtsp://")):
                 messagebox.showwarning(key, "Enter a country, a label, and a URL beginning with http://, https://, ftp://, ftps://, or rtsp://.")
                 return
-            items.append({"country": c, "label": l, "url": u}); save(); refresh(); label.delete(0, "end"); url.delete(0, "end")
+            items.append({"country": c, "label": l, "url": u}); save(); refresh(); self._refresh_hub_overview()
+            label.delete(0, "end"); url.delete(0, "end")
             self._record_activity("resource_added", key)
         def remove_item():
             selected = tree.selection()
             if not selected: return
             idx = int(selected[0])
-            if 0 <= idx < len(items): items.pop(idx); save(); refresh()
+            if 0 <= idx < len(items): items.pop(idx); save(); refresh(); self._refresh_hub_overview()
         actions = tk.Frame(body, bg=PANEL); actions.pack(fill="x", pady=(8, 0))
         tk.Button(actions, text="Add entry", command=add_item, bg=ACCENT, fg="#071014", relief="flat", padx=10).pack(side="left")
         tk.Button(actions, text="Remove selected", command=remove_item, bg=PANEL_2, fg=TEXT, relief="flat", padx=10).pack(side="left", padx=6)
@@ -1152,6 +1125,22 @@ class DilaraApp:
                                            reserved=set(subtitle_of), top_of=visible)
                 except AppFolderError as exc:
                     print(f"[DILARA app folders] could not create {title}: {exc}", file=sys.stderr)
+            # Migrate the earlier default "Libraries" group into the new CORE group.
+            folders = store.folders()
+            core = next((f for f in folders if f["title"].casefold() == "core"), None)
+            old_libraries = next((f for f in folders if f["title"].casefold() == "libraries"), None)
+            if core is None and old_libraries is not None:
+                try:
+                    store.rename_folder(old_libraries["key"], "CORE", reserved=set(subtitle_of))
+                    core = {"key": old_libraries["key"], "title": "CORE"}
+                except AppFolderError as exc:
+                    print(f"[DILARA app folders] CORE migration skipped: {exc}", file=sys.stderr)
+            if core is not None and not any(e.get("kind") == "module" and e.get("target") == "D-ARCADE"
+                                            for e in store.entries(core["key"])):
+                try:
+                    store.add(core["key"], "D-ARCADE", "module", "D-ARCADE", "Game library")
+                except AppFolderError as exc:
+                    print(f"[DILARA app folders] D-ARCADE migration skipped: {exc}", file=sys.stderr)
             self._app_folder_store = store
         return store
 
@@ -1739,38 +1728,6 @@ class DilaraApp:
                         except OSError: pass
         for proxy in getattr(win, "_stack_proxies", []):
             self.close_terminal_session(proxy, terminate=True)
-
-    def _build_chaos_workspace(self, win):
-        body=win.body
-        tk.Label(body,text="BOUNDED NETWORK DIAGNOSTICS",bg=PANEL,fg=TEXT,font=("Segoe UI",10,"bold")).pack(anchor="w")
-        tk.Label(body,text="This first adapter offers a low-rate TCP connection check only. Use it only against systems you own or are explicitly authorized to test. No packet flooding, scanning ranges, or traffic generation is implemented.",bg=PANEL,fg=MUTED,font=("Segoe UI",9),wraplength=490,justify="left").pack(anchor="w",pady=(6,12))
-        form=tk.Frame(body,bg=PANEL); form.pack(fill="x")
-        tk.Label(form,text="Hostname / IP",bg=PANEL,fg=MUTED).grid(row=0,column=0,sticky="w")
-        host=tk.Entry(form,bg="#0a1119",fg=TEXT,insertbackground=TEXT,relief="flat",width=28); host.grid(row=0,column=1,sticky="ew",padx=8,pady=4)
-        tk.Label(form,text="TCP port",bg=PANEL,fg=MUTED).grid(row=1,column=0,sticky="w")
-        port=tk.Entry(form,bg="#0a1119",fg=TEXT,insertbackground=TEXT,relief="flat",width=10); port.insert(0,"443"); port.grid(row=1,column=1,sticky="w",padx=8,pady=4)
-        status=tk.Label(body,text="Idle",bg=PANEL,fg=ACCENT,font=("Consolas",9)); status.pack(anchor="w",pady=8)
-        cancel={"event":None}
-        def check():
-            import socket, threading
-            h=host.get().strip()
-            try: p=int(port.get().strip())
-            except ValueError: messagebox.showwarning("CHAOS","Port must be an integer from 1 to 65535."); return
-            if not h or not (1 <= p <= 65535): messagebox.showwarning("CHAOS","Enter a host and a TCP port from 1 to 65535."); return
-            if not messagebox.askyesno("Confirm authorized check",f"Attempt one TCP connection to {h}:{p}? Continue only if authorized."): return
-            cancel["flag"]=False; status.configure(text=f"Checking {h}:{p}…",fg=WARN); run_btn.configure(state="disabled")
-            def worker():
-                import time
-                started=time.monotonic()
-                try:
-                    with socket.create_connection((h,p),timeout=3): result=f"TCP connection succeeded ({time.monotonic()-started:.2f}s)"
-                except OSError as exc: result=f"Connection failed: {exc}"
-                self.root.after(0,lambda: finish(result,h,p))
-            def finish(result,h,p):
-                status.configure(text=result,fg=ACCENT if result.startswith("TCP connection succeeded") else WARN); run_btn.configure(state="normal")
-                self._record_activity("tcp_check_completed", "CHAOS")
-            threading.Thread(target=worker,daemon=True).start()
-        run_btn=tk.Button(body,text="Run one TCP check",command=check,bg=ACCENT,fg="#071014",relief="flat",padx=12,pady=7); run_btn.pack(anchor="w")
 
     def open_apps_users(self):
         if self.user.get("role") != "admin":
