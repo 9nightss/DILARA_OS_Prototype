@@ -290,10 +290,10 @@ class DilaraApp:
         header = tk.Frame(self.root, bg=HEADER, height=54)
         header.pack(fill="x")
         header.pack_propagate(False)
-        tk.Label(header, text="DILARA", bg="#0c131c", fg=TEXT, font=("Segoe UI", 17, "bold")).pack(side="left", padx=(20, 8))
-        tk.Label(header, text="DESKTOP ENVIRONMENT  /  5.0", bg="#0c131c", fg=ACCENT, font=("Consolas", 9)).pack(side="left", pady=(5, 0))
-        tk.Label(header, text=f"USER  {self.user['username'].upper()}  /  {self.user['role'].upper()}", bg="#0c131c", fg=MUTED, font=("Consolas", 8)).pack(side="left", padx=20, pady=(5, 0))
-        self.clock = tk.Label(header, text="LOCAL SESSION", bg="#0c131c", fg=MUTED, font=("Consolas", 9))
+        tk.Label(header, text="DILARA", bg=HEADER, fg=TEXT, font=("Segoe UI", 17, "bold")).pack(side="left", padx=(20, 8))
+        tk.Label(header, text="DESKTOP ENVIRONMENT  /  5.0", bg=HEADER, fg=ACCENT, font=("Consolas", 9)).pack(side="left", pady=(5, 0))
+        tk.Label(header, text=f"USER  {self.user['username'].upper()}  /  {self.user['role'].upper()}", bg=HEADER, fg=MUTED, font=("Consolas", 8)).pack(side="left", padx=20, pady=(5, 0))
+        self.clock = tk.Label(header, text="LOCAL SESSION", bg=HEADER, fg=MUTED, font=("Consolas", 9))
         self.clock.pack(side="right", padx=20)
         self.root.after(1000, self._tick_clock)
         main = tk.Frame(self.root, bg=BG)
@@ -301,23 +301,23 @@ class DilaraApp:
         self.sidebar = tk.Frame(main, bg=SIDEBAR, width=205)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
-        tk.Label(self.sidebar, text="WORKSPACES", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(20, 10))
-        session = tk.Frame(self.sidebar, bg="#0d141d")
+        tk.Label(self.sidebar, text="WORKSPACES", bg=SIDEBAR, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(20, 10))
+        session = tk.Frame(self.sidebar, bg=SIDEBAR)
         session.pack(side="bottom", fill="x")
         tk.Frame(session, bg=BORDER, height=1).pack(fill="x", padx=14, pady=(10, 12))
-        tk.Label(session, text="SESSION", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(0, 6))
+        tk.Label(session, text="SESSION", bg=SIDEBAR, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(0, 6))
         for label, command, color in (("\u25a7  Wallpaper", self.open_wallpaper_menu, ACCENT_2),
                                       ("\u25a4  Stack workspace", self.open_stacked_workspace, ACCENT),
                                       ("\u25a3  Save layout", self.save_state, ACCENT),
                                       ("\u24d8  About / status", self.about, TEXT),
                                       ("\u21e5  Sign out", self.sign_out, TEXT)):
-            tk.Button(session, text=label, command=command, bg="#0d141d", fg=color, activebackground=PANEL_2,
+            tk.Button(session, text=label, command=command, bg=SIDEBAR, fg=color, activebackground=PANEL_2,
                       relief="flat", anchor="w", padx=16, pady=6, font=("Segoe UI", 9)).pack(fill="x", padx=6)
-        tree_holder = tk.Frame(self.sidebar, bg="#0d141d")
+        tree_holder = tk.Frame(self.sidebar, bg=SIDEBAR)
         tree_holder.pack(fill="both", expand=True)
-        tree_canvas = tk.Canvas(tree_holder, bg="#0d141d", highlightthickness=0, width=170)
+        tree_canvas = tk.Canvas(tree_holder, bg=SIDEBAR, highlightthickness=0, width=170)
         tree_bar = ttk.Scrollbar(tree_holder, orient="vertical", command=tree_canvas.yview)
-        self.sidebar_inner = tk.Frame(tree_canvas, bg="#0d141d")
+        self.sidebar_inner = tk.Frame(tree_canvas, bg=SIDEBAR)
         self.sidebar_inner.bind("<Configure>", lambda _e: tree_canvas.configure(scrollregion=tree_canvas.bbox("all")))
         tree_window = tree_canvas.create_window((0, 0), window=self.sidebar_inner, anchor="nw")
         tree_canvas.bind("<Configure>", lambda e: tree_canvas.itemconfigure(tree_window, width=e.width))
@@ -334,13 +334,13 @@ class DilaraApp:
         self._create_wallpaper_surface()
         self._apply_saved_wallpaper()
         self._build_hub_overview()
-        self.taskbar = tk.Frame(self.workspace, bg="#0c131c", height=43)
+        self.taskbar = tk.Frame(self.workspace, bg=HEADER, height=43)
         self.taskbar.pack(fill="x", side="bottom")
         self.taskbar.pack_propagate(False)
-        tk.Label(self.taskbar, text="  D  ", bg="#0c131c", fg=ACCENT, font=("Segoe UI", 12, "bold")).pack(side="left")
-        self.task_buttons = tk.Frame(self.taskbar, bg="#0c131c")
+        tk.Label(self.taskbar, text="  D  ", bg=HEADER, fg=ACCENT, font=("Segoe UI", 12, "bold")).pack(side="left")
+        self.task_buttons = tk.Frame(self.taskbar, bg=HEADER)
         self.task_buttons.pack(side="left", fill="y")
-        tk.Label(self.taskbar, text="LOCAL-FIRST  •  NO AUTO-ELEVATION", bg="#0c131c", fg=MUTED, font=("Consolas", 8)).pack(side="right", padx=15)
+        tk.Label(self.taskbar, text="LOCAL-FIRST  •  NO AUTO-ELEVATION", bg=HEADER, fg=MUTED, font=("Consolas", 8)).pack(side="right", padx=15)
 
 
     def _open_resource_url(self, url, key):
@@ -2093,7 +2093,7 @@ class DilaraApp:
         for child in self.task_buttons.winfo_children(): child.destroy()
         for key, win in self.windows.items():
             color = ACCENT if win is self.active and not win.minimized else TEXT
-            btn = tk.Button(self.task_buttons, text=key, command=win.restore, bg="#0c131c", fg=color,
+            btn = tk.Button(self.task_buttons, text=key, command=win.restore, bg=HEADER, fg=color,
                             activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
                             padx=10, font=("Consolas", 8), cursor="hand2")
             btn.pack(side="left", fill="y", padx=1)
