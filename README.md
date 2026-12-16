@@ -47,10 +47,14 @@ The table describes the current prototype, not a promise that every planned feat
 
 The shell currently includes:
 
+- The hub uses the atlas palette (#0C0C0C, #58B2C3, #CEE2D9, #7F9296) and technical HUD typography. The atlas boot/login and CHAOS concepts are not activated: the project retains its existing login flow and the agreed no-boot-sequence direction, and CHAOS remains removed.
+
 - A CORE navigation folder containing DSPACE, FTP, THE EYE, and D-ARCADE.
 - A persistent hub overview with snippets from the three country-based resource registries and direct-open buttons.
 - Country/region-grouped DSPACE, FTP, and THE EYE directory trees. These are native DILARA workspaces, not temporary batch launchers.
-- User-created top-level folders and app shortcuts inside folders. Shortcuts can be reordered, launched, or removed without deleting the underlying application.
+- A design-atlas-inspired three-zone hub: persistent navigation tree, radial module selector, contextual workspace panel, live resource summaries, and a compact `dilara>` launcher prompt.
+- User-created nested folders, plus shortcut entries directly on the hub or inside folders. Removing a shortcut never deletes its target.
+- Non-admin users can add links, folders, and DILARA module shortcuts; executable/script registration and Apps & Users remain administrator-only.
 - Administrator-only Apps & Users navigation and access.
 - KOD8 retained at the bottom of the module list. Its existing CL1–CL8 processline and activity-log adapter are unchanged by this navigation work.
 - Overlapping, movable, resizable windows.
