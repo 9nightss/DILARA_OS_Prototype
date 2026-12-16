@@ -68,7 +68,7 @@ class AppFolderStore:
     @staticmethod
     def _empty() -> dict:
         return {"version": FORMAT_VERSION, "seeded": [], "migrations": [], "containers": {},
-                "layout": {"order": [], "expanded": {}, "folders": []}}
+                "layout": {"order": [], "expanded": {}, "folders": [], "child_order": {}}}
 
     def _load(self) -> dict:
         try:
@@ -271,25 +271,32 @@ class AppFolderStore:
             raise AppFolderError("A folder or module with that name already exists.")
         return title
 
-    def _new_folder(self, data: dict, title: str, reserved: Iterable[str], top_of: list[str] | None) -> str:
+    def _new_folder(self, data: dict, title: str, reserved: Iterable[str], top_of: list[str] | None, parent: str | None = None) -> str:
         """Add a folder to ``data`` (not saved). With ``top_of`` (the visible top-level keys) the
         folder is placed first; otherwise it goes last."""
         if len(data["layout"]["folders"]) >= MAX_FOLDERS:
             raise AppFolderError(f"You can have at most {MAX_FOLDERS} folders.")
         title = self._clean_title(data, title, reserved)
         key = FOLDER_PREFIX + uuid.uuid4().hex[:8]
-        data["layout"]["folders"].append({"key": key, "title": title})
+        valid_keys = {f["key"] for f in data["layout"]["folders"]}
+        if parent is not None and parent not in valid_keys:
+            raise AppFolderError("The parent folder no longer exists.")
+        data["layout"]["folders"].append({"key": key, "title": title, "parent": parent})
         data["layout"]["expanded"][key] = True
-        if top_of is not None:
+        if parent is not None:
+            data["layout"]["child_order"].setdefault(parent, []).append(key)
+            data["layout"]["expanded"][parent] = True
+        elif top_of is not None:
             data["layout"]["order"] = [key] + self._reconcile(data["layout"]["order"], list(top_of))
         else:
             data["layout"]["order"].append(key)
         data["containers"].setdefault(key, [])
         return key
 
-    def create_folder(self, title: str, reserved: Iterable[str] = (), top_of: list[str] | None = None) -> str:
+    def create_folder(self, title: str, reserved: Iterable[str] = (), top_of: list[str] | None = None,
+                      parent: str | None = None) -> str:
         data = self._load()
-        key = self._new_folder(data, title, reserved, top_of)
+        key = self._new_folder(data, title, reserved, top_of, parent=parent)
         self._save(data)
         return key
 
@@ -335,14 +342,36 @@ class AppFolderStore:
         folders = data["layout"]["folders"]
         if not any(f["key"] == key for f in folders):
             raise AppFolderError("Only your own folders can be deleted.")
-        removed = len(data["containers"].pop(key, []))
-        data["layout"]["folders"] = [f for f in folders if f["key"] != key]
-        data["layout"]["expanded"].pop(key, None)
-        data["layout"]["order"] = [k for k in data["layout"]["order"] if k != key]
+        descendants = {key}
+        changed = True
+        while changed:
+            changed = False
+            for folder in folders:
+                if folder.get("parent") in descendants and folder["key"] not in descendants:
+                    descendants.add(folder["key"]); changed = True
+        removed = 0
+        for folder_key in descendants:
+            removed += len(data["containers"].pop(folder_key, []))
+            data["layout"]["expanded"].pop(folder_key, None)
+            data["layout"]["child_order"].pop(folder_key, None)
+        data["layout"]["folders"] = [f for f in folders if f["key"] not in descendants]
+        data["layout"]["order"] = [k for k in data["layout"]["order"] if k not in descendants]
+        for parent_key, child_keys in list(data["layout"]["child_order"].items()):
+            data["layout"]["child_order"][parent_key] = [k for k in child_keys if k not in descendants]
         self._save(data)
         return removed
 
-    def is_expanded(self, key: str, default: bool = False) -> bool:
+    def child_folders(self, parent: str) -> list[dict]:
+        """Return direct child folders in their saved order."""
+        data = self._load()
+        folders = [f for f in data["layout"]["folders"] if f.get("parent") == parent]
+        by_key = {f["key"]: f for f in folders}
+        ordered = [by_key[k] for k in data["layout"]["child_order"].get(parent, []) if k in by_key]
+        ordered_keys = {f["key"] for f in ordered}
+        ordered.extend(f for f in folders if f["key"] not in ordered_keys)
+        return [dict(f) for f in ordered]
+
+    def is_expanded(self, key: str, default: bool = False):
         return self._load()["layout"]["expanded"].get(key, default)
 
     def set_expanded(self, key: str, expanded: bool) -> None:
@@ -370,9 +399,12 @@ class AppFolderStore:
         """Top-level sidebar order for the keys that are currently visible."""
         return self._reconcile(self._load()["layout"]["order"], list(default_keys))
 
-    def move_in_order(self, key: str, delta: int, default_keys: list[str]) -> bool:
+    def move_in_order(self, key: str, delta: int, default_keys: list[str], parent: str | None = None) -> bool:
         data = self._load()
-        current = self._reconcile(data["layout"]["order"], list(default_keys))
+        if parent is None:
+            current = self._reconcile(data["layout"]["order"], list(default_keys))
+        else:
+            current = self._reconcile(data["layout"]["child_order"].get(parent, []), list(default_keys))
         if key not in current:
             return False
         index = current.index(key)
@@ -380,7 +412,10 @@ class AppFolderStore:
         if new == index:
             return False
         current.insert(new, current.pop(index))
-        data["layout"]["order"] = current
+        if parent is None:
+            data["layout"]["order"] = current
+        else:
+            data["layout"]["child_order"][parent] = current
         self._save(data)
         return True
 
