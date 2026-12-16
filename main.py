@@ -303,6 +303,7 @@ class DilaraApp:
         tk.Frame(session, bg=BORDER, height=1).pack(fill="x", padx=14, pady=(10, 12))
         tk.Label(session, text="SESSION", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(0, 6))
         for label, command, color in (("\u25a7  Wallpaper", self.open_wallpaper_menu, ACCENT_2),
+                                      ("\u25a4  Stack workspace", self.open_stacked_workspace, ACCENT),
                                       ("\u25a3  Save layout", self.save_state, ACCENT),
                                       ("\u24d8  About / status", self.about, TEXT),
                                       ("\u21e5  Sign out", self.sign_out, TEXT)):
