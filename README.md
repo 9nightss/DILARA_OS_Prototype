@@ -48,9 +48,10 @@ The table describes the current prototype, not a promise that every planned feat
 The shell currently includes:
 
 - A CORE navigation folder containing DSPACE, FTP, THE EYE, and D-ARCADE.
-- A persistent hub overview with snippets from the three country-based resource registries and direct-open buttons.
+- An atlas-inspired hub with a radial module selector, contextual workspace details, a compact command strip, and live counts for the DSPACE, FTP, and THE EYE registries.
 - Country/region-grouped DSPACE, FTP, and THE EYE directory trees. These are native DILARA workspaces, not temporary batch launchers.
-- User-created top-level folders and app shortcuts inside folders. Shortcuts can be reordered, launched, or removed without deleting the underlying application.
+- A recursive hub navigation tree: create folders at the hub or inside folders, add shortcuts directly to the hub or any folder, and expand/collapse nested branches. Legacy one-level layouts migrate automatically.
+- User-created app shortcuts can be reordered, launched, or removed without deleting the underlying application.
 - Administrator-only Apps & Users navigation and access.
 - KOD8 retained at the bottom of the module list. Its existing CL1–CL8 processline and activity-log adapter are unchanged by this navigation work.
 - Overlapping, movable, resizable windows.
