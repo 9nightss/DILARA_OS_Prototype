@@ -97,9 +97,17 @@ class AppFolderStore:
         order = [k for k in layout.get("order", []) if isinstance(k, str)] if isinstance(layout.get("order"), list) else []
         expanded = {k: bool(v) for k, v in layout.get("expanded", {}).items() if isinstance(k, str)} \
             if isinstance(layout.get("expanded"), dict) else {}
-        folders = [{"key": f["key"], "title": f["title"]} for f in layout.get("folders", [])
-                   if isinstance(f, dict) and isinstance(f.get("key"), str) and isinstance(f.get("title"), str)] \
-            if isinstance(layout.get("folders"), list) else []
+        raw_folders = layout.get("folders", []) if isinstance(layout.get("folders"), list) else []
+        folders = [{"key": f["key"], "title": f["title"],
+                    "parent": f.get("parent") if isinstance(f.get("parent"), str) else None}
+                   for f in raw_folders if isinstance(f, dict) and isinstance(f.get("key"), str)
+                   and isinstance(f.get("title"), str)]
+        valid_folder_keys = {f["key"] for f in folders}
+        for folder in folders:
+            if folder["parent"] not in valid_folder_keys or folder["parent"] == folder["key"]:
+                folder["parent"] = None
+        data["layout"] = {"order": order, "expanded": expanded, "folders": folders}
+
         data["layout"] = {"order": order, "expanded": expanded, "folders": folders}
         return data
 
@@ -271,25 +279,29 @@ class AppFolderStore:
             raise AppFolderError("A folder or module with that name already exists.")
         return title
 
-    def _new_folder(self, data: dict, title: str, reserved: Iterable[str], top_of: list[str] | None) -> str:
-        """Add a folder to ``data`` (not saved). With ``top_of`` (the visible top-level keys) the
-        folder is placed first; otherwise it goes last."""
+    def _new_folder(self, data: dict, title: str, reserved: Iterable[str], top_of: list[str] | None,
+                    parent: str | None = None) -> str:
+        """Add a folder to data (not saved), optionally beneath another user folder."""
         if len(data["layout"]["folders"]) >= MAX_FOLDERS:
             raise AppFolderError(f"You can have at most {MAX_FOLDERS} folders.")
+        if parent is not None and not any(f["key"] == parent for f in data["layout"]["folders"]):
+            raise AppFolderError("The parent folder no longer exists.")
         title = self._clean_title(data, title, reserved)
         key = FOLDER_PREFIX + uuid.uuid4().hex[:8]
-        data["layout"]["folders"].append({"key": key, "title": title})
+        data["layout"]["folders"].append({"key": key, "title": title, "parent": parent})
         data["layout"]["expanded"][key] = True
-        if top_of is not None:
-            data["layout"]["order"] = [key] + self._reconcile(data["layout"]["order"], list(top_of))
-        else:
-            data["layout"]["order"].append(key)
+        if parent is None:
+            if top_of is not None:
+                data["layout"]["order"] = [key] + self._reconcile(data["layout"]["order"], list(top_of))
+            else:
+                data["layout"]["order"].append(key)
         data["containers"].setdefault(key, [])
         return key
 
-    def create_folder(self, title: str, reserved: Iterable[str] = (), top_of: list[str] | None = None) -> str:
+    def create_folder(self, title: str, reserved: Iterable[str] = (), top_of: list[str] | None = None,
+                      parent: str | None = None) -> str:
         data = self._load()
-        key = self._new_folder(data, title, reserved, top_of)
+        key = self._new_folder(data, title, reserved, top_of, parent=parent)
         self._save(data)
         return key
 
@@ -329,16 +341,23 @@ class AppFolderStore:
         return folder["title"]
 
     def delete_folder(self, key: str) -> int:
-        """Delete a user folder and the shortcuts in it (the apps themselves are untouched).
-        Returns how many shortcuts were removed."""
+        """Delete a folder subtree and its shortcuts; registered apps and target files remain untouched."""
         data = self._load()
         folders = data["layout"]["folders"]
         if not any(f["key"] == key for f in folders):
             raise AppFolderError("Only your own folders can be deleted.")
-        removed = len(data["containers"].pop(key, []))
-        data["layout"]["folders"] = [f for f in folders if f["key"] != key]
-        data["layout"]["expanded"].pop(key, None)
-        data["layout"]["order"] = [k for k in data["layout"]["order"] if k != key]
+        doomed = {key}
+        changed = True
+        while changed:
+            changed = False
+            for folder in folders:
+                if folder.get("parent") in doomed and folder["key"] not in doomed:
+                    doomed.add(folder["key"]); changed = True
+        removed = sum(len(data["containers"].pop(folder_key, [])) for folder_key in doomed)
+        data["layout"]["folders"] = [f for f in folders if f["key"] not in doomed]
+        for folder_key in doomed:
+            data["layout"]["expanded"].pop(folder_key, None)
+        data["layout"]["order"] = [k for k in data["layout"]["order"] if k not in doomed]
         self._save(data)
         return removed
 
