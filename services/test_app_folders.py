@@ -123,7 +123,7 @@ class AppFolderTests(unittest.TestCase):
         reserved = {"KOD8", "D-ARCADE"}
         key = self.store.create_folder("  Libraries  ", reserved)
         self.assertTrue(key.startswith("grp-"))
-        self.assertEqual(self.store.folders(), [{"key": key, "title": "Libraries"}])
+        self.assertEqual(self.store.folders(), [{"key": key, "title": "Libraries", "parent": None}])
         self.assertTrue(self.store.is_expanded(key))                        # new folders start open
         for bad in ("", "   ", "x" * 31, "libraries", "kod8", "d-arcade", "bad\x01name"):
             with self.assertRaises(AppFolderError, msg=repr(bad)):
@@ -144,6 +144,30 @@ class AppFolderTests(unittest.TestCase):
             self.store.create_folder(f"F{i}")
         with self.assertRaises(AppFolderError):
             self.store.create_folder("one too many")
+
+    def test_nested_folders_round_trip_and_delete_subtree(self):
+        root = self.store.create_folder("Research")
+        child = self.store.create_folder("Regional", parent=root)
+        grandchild = self.store.create_folder("Turkey", parent=child)
+        self.store.add(root, "DSPACE", "module", "DSPACE LIST")
+        self.store.add(child, "Docs", "url", "https://example.com/docs")
+        self.store.add(grandchild, "Notes", "module", "NOTEPAD")
+        saved = json.loads(self.store.path.read_text(encoding="utf-8"))
+        self.assertEqual({f["key"]: f.get("parent") for f in saved["layout"]["folders"]},
+                         {root: None, child: root, grandchild: child})
+        reloaded = AppFolderStore(self.store.path, self.root)
+        self.assertEqual(reloaded.folders()[1]["parent"], root)
+        self.assertEqual(reloaded.hidden_modules(), {"DSPACE LIST", "NOTEPAD"})
+        self.assertEqual(reloaded.delete_folder(child), 2)
+        self.assertEqual([f["key"] for f in reloaded.folders()], [root])
+        self.assertEqual(reloaded.entries(child), [])
+        self.assertEqual(reloaded.entries(grandchild), [])
+
+    def test_legacy_folder_records_gain_root_parent(self):
+        self.store.path.write_text(json.dumps({"version": 1, "layout": {
+            "order": [], "expanded": {}, "folders": [{"key": "grp-legacy01", "title": "Legacy"}]
+        }}), encoding="utf-8")
+        self.assertEqual(self.store.folders(), [{"key": "grp-legacy01", "title": "Legacy", "parent": None}])
 
     def test_order_reconciles_and_moves(self):
         default = ["A", "B", "C", "D"]
