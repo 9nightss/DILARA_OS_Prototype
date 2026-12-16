@@ -408,8 +408,9 @@ class AppFolderStore:
         data = self._load()
         skip = set(exclude)
         hidden = set()
-        for folder in data["layout"]["folders"]:
-            for item in data["containers"].get(folder["key"], []):
+        containers = [folder["key"] for folder in data["layout"]["folders"]] + ["HUB"]
+        for container in containers:
+            for item in data["containers"].get(container, []):
                 if isinstance(item, dict) and item.get("kind") == "module" and item.get("target") not in skip:
                     hidden.add(item["target"])
         return hidden
