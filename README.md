@@ -38,7 +38,6 @@ The table describes the current prototype, not a promise that every planned feat
 | **D-ARCADE** | Game library | Launches preserved Chess, Lightcycle, Tetris, Maze, and Tic-tac-toe projects as separate processes |
 | **D-LLM** | Local/custom assistant workspace | Launches the in-house chatbot work in progress; includes a separate no-network utility fallback |
 | **D-TERMINAL** | PowerShell workspace | Embedded standard-user console; administrator PowerShell opens separately after confirmation and UAC |
-| **CHAOS** | Network diagnostics | One user-confirmed TCP host/port connectivity check with a timeout; not a port scanner or traffic generator |
 | **BROWSER** | DILARA Browser | Custom PyQt6/Qt WebEngine browser with a dedicated profile; Windows native-window embedding requires target-machine validation |
 | **FILES** | Per-user file workspace | Browse the unlocked virtual root, create folders and UTF-8 text files, and edit/save documents |
 | **NOTEPAD** | Text editor | In-shell UTF-8 text editor |
@@ -48,6 +47,12 @@ The table describes the current prototype, not a promise that every planned feat
 
 The shell currently includes:
 
+- A CORE navigation folder containing DSPACE, FTP, THE EYE, and D-ARCADE.
+- A persistent hub overview with snippets from the three country-based resource registries and direct-open buttons.
+- Country/region-grouped DSPACE, FTP, and THE EYE directory trees. These are native DILARA workspaces, not temporary batch launchers.
+- User-created top-level folders and app shortcuts inside folders. Shortcuts can be reordered, launched, or removed without deleting the underlying application.
+- Administrator-only Apps & Users navigation and access.
+- KOD8 retained at the bottom of the module list. Its existing CL1–CL8 processline and activity-log adapter are unchanged by this navigation work.
 - Overlapping, movable, resizable windows.
 - Window focus, minimize, maximize/restore, and taskbar controls.
 - Persistent per-user window geometry and wallpaper selection.
@@ -215,7 +220,6 @@ DILARA Browser has a persistent profile, cookies, cache, and local history. It i
 
 - EYE currently stores and opens stream URLs; it does not decode a camera matrix inside DILARA.
 - CYBERSTORM is a resource registry, not a complete FTP session manager.
-- CHAOS performs a bounded single TCP connection check; cancellation may not interrupt the underlying blocking connect before its timeout.
 - D-LLM is a work in progress. Its optional SpeechRecognition fallback uses Google's online recognition service; Vosk can be used locally when a compatible model is installed.
 - The administrator terminal is a separate elevated PowerShell window and always requires explicit confirmation and UAC approval.
 - Legacy utilities with destructive system or storage effects are not integrated into default shell actions.
