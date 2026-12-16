@@ -97,10 +97,21 @@ class AppFolderStore:
         order = [k for k in layout.get("order", []) if isinstance(k, str)] if isinstance(layout.get("order"), list) else []
         expanded = {k: bool(v) for k, v in layout.get("expanded", {}).items() if isinstance(k, str)} \
             if isinstance(layout.get("expanded"), dict) else {}
-        folders = [{"key": f["key"], "title": f["title"]} for f in layout.get("folders", [])
+        folders = [{"key": f["key"], "title": f["title"],
+                    "parent": f.get("parent") if isinstance(f.get("parent"), str) else None}
+                   for f in layout.get("folders", [])
                    if isinstance(f, dict) and isinstance(f.get("key"), str) and isinstance(f.get("title"), str)] \
             if isinstance(layout.get("folders"), list) else []
-        data["layout"] = {"order": order, "expanded": expanded, "folders": folders}
+        valid_folder_keys = {f["key"] for f in folders}
+        for folder in folders:
+            if folder["parent"] not in valid_folder_keys or folder["parent"] == folder["key"]:
+                folder["parent"] = None
+        child_order = layout.get("child_order", {}) if isinstance(layout.get("child_order"), dict) else {}
+        child_order = {k: [x for x in v if isinstance(x, str) and x in valid_folder_keys]
+                       for k, v in child_order.items()
+                       if isinstance(k, str) and k in valid_folder_keys and isinstance(v, list)}
+        data["layout"] = {"order": order, "expanded": expanded, "folders": folders,
+                          "child_order": child_order}
         return data
 
     def _save(self, data: dict) -> None:
