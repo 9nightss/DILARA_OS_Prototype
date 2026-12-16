@@ -40,15 +40,17 @@ STATE_FILE = CONFIG_DIR / "desktop_state.json"
 USER_STORE_FILE = CONFIG_DIR / "users.json"
 
 
-BG = "#090d13"
-PANEL = "#111923"
-PANEL_2 = "#172330"
-BORDER = "#2b3b4c"
-TEXT = "#e4edf5"
-MUTED = "#8fa2b5"
-ACCENT = "#4ed6c5"
-ACCENT_2 = "#d17dff"
-WARN = "#f0b56a"
+BG = "#0C0C0C"
+PANEL = "#12282D"
+PANEL_2 = "#183238"
+BORDER = "#3A4649"
+TEXT = "#CEE2D9"
+MUTED = "#7F9296"
+ACCENT = "#58B2C3"
+ACCENT_2 = "#A7C7C4"
+WARN = "#D6A56F"
+HEADER = "#10191B"
+SIDEBAR = "#0E1719"
 
 
 def _format_file_size(size: int) -> str:
@@ -285,7 +287,7 @@ class DilaraApp:
         self.root.after(250, self._restore_layout)
 
     def _build_shell(self):
-        header = tk.Frame(self.root, bg="#0c131c", height=54)
+        header = tk.Frame(self.root, bg=HEADER, height=54)
         header.pack(fill="x")
         header.pack_propagate(False)
         tk.Label(header, text="DILARA", bg="#0c131c", fg=TEXT, font=("Segoe UI", 17, "bold")).pack(side="left", padx=(20, 8))
@@ -296,7 +298,7 @@ class DilaraApp:
         self.root.after(1000, self._tick_clock)
         main = tk.Frame(self.root, bg=BG)
         main.pack(fill="both", expand=True)
-        self.sidebar = tk.Frame(main, bg="#0d141d", width=205)
+        self.sidebar = tk.Frame(main, bg=SIDEBAR, width=205)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
         tk.Label(self.sidebar, text="WORKSPACES", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(20, 10))
@@ -614,7 +616,7 @@ class DilaraApp:
         status = tk.Label(body, text="STATUS  •  Preparing embedded browser…", bg=PANEL, fg=MUTED,
                           font=("Consolas", 8), anchor="w")
         status.pack(fill="x", pady=(0, 6))
-        host = tk.Frame(body, bg="#05080d", highlightbackground=BORDER, highlightthickness=1)
+        host = tk.Frame(body, bg="#080D0F", highlightbackground=BORDER, highlightthickness=1)
         host.pack(fill="both", expand=True)
         host.bind("<Configure>", lambda _e: self._resize_embedded_browser(host), add="+")
 
@@ -1356,7 +1358,8 @@ class DilaraApp:
         store = self._folder_store()
         folders = {f["key"]: f for f in store.folders()}
         hidden = store.hidden_modules()
-        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + list(folders)
+        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + [
+            key for key, folder in folders.items() if folder.get("parent") is None]
         return folders, default
 
     def _popup_menu(self, items, event):
@@ -1375,64 +1378,92 @@ class DilaraApp:
         inner = self.__dict__.get("sidebar_inner")
         if inner is None:
             return
-        bg = "#0d141d"
+        bg = SIDEBAR
         store = self._folder_store()
         folders, default = self._sidebar_layout()
         for child in inner.winfo_children():
             child.destroy()
 
-        def clip(text, limit=20):
-            return text if len(text) <= limit else text[:limit - 1] + "…"
+        def clip(value, limit=20):
+            return value if len(value) <= limit else value[:limit - 1] + "…"
 
         def toggle(key, expanded):
             store.set_expanded(key, not expanded)
             self._render_sidebar_tree()
 
+        def render_container(key, title, depth=0, is_user=False):
+            expanded = store.is_expanded(key, default=is_user)
+            head = tk.Frame(inner, bg=bg)
+            head.pack(fill="x", padx=(6 + depth * 13, 6), pady=1)
+            header = tk.Button(
+                head, text=f"{'▾' if expanded else '▸'}  ◈  {clip(title, 18)}",
+                command=lambda k=key, x=expanded: toggle(k, x), bg=bg,
+                fg=ACCENT if expanded else TEXT, activebackground=PANEL_2,
+                activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                padx=9, pady=7, font=("Segoe UI", 9), cursor="hand2")
+            header.pack(side="left", fill="x", expand=True)
+            header.bind("<Button-3>", lambda ev, k=key: self._sidebar_folder_menu(k, ev))
+            if not is_user:
+                tk.Button(head, text="↗", command=lambda k=key: self.open_module(k), bg=bg,
+                          fg=MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
+                          relief="flat", bd=0, width=2, cursor="hand2").pack(side="right")
+            if not expanded:
+                return
+
+            for entry in store.entries(key):
+                missing = store.status(entry) == "missing"
+                row = tk.Frame(inner, bg=bg)
+                row.pack(fill="x", padx=(22 + depth * 13, 6))
+                entry_name = MODULE_DISPLAY_NAMES.get(entry.get("target"), entry["name"]) if entry.get("kind") == "module" else entry["name"]
+                item = tk.Button(
+                    row, text=("⚠ " if missing else "· ") + clip(entry_name),
+                    command=lambda k=key, e=entry: self.launch_folder_entry(k, e), bg=bg,
+                    fg=WARN if missing else MUTED, activebackground=PANEL_2,
+                    activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                    padx=8, pady=4, font=("Segoe UI", 9), cursor="hand2")
+                item.pack(fill="x")
+                item.bind("<Button-3>", lambda ev, k=key, e=entry: self._sidebar_entry_menu(k, e, ev))
+
+            for child_folder in store.child_folders(key):
+                child_key = child_folder["key"]
+                render_container(child_key, child_folder["title"], depth + 1, True)
+
+            add_row = tk.Frame(inner, bg=bg)
+            add_row.pack(fill="x", padx=(22 + depth * 13, 6))
+            tk.Button(add_row, text="+  Add app", command=lambda k=key, t=title: self._open_add_app_dialog(k, self._notify_folders_changed, t),
+                      bg=bg, fg=MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
+                      relief="flat", bd=0, anchor="w", padx=8, pady=4,
+                      font=("Segoe UI", 8), cursor="hand2").pack(fill="x")
+            if is_user:
+                tk.Button(add_row, text="+  New subfolder", command=lambda k=key: self._new_sidebar_folder(parent=k),
+                          bg=bg, fg=ACCENT, activebackground=PANEL_2, activeforeground=ACCENT,
+                          relief="flat", bd=0, anchor="w", padx=8, pady=4,
+                          font=("Segoe UI", 8), cursor="hand2").pack(fill="x")
+
         for key in store.order(default):
-            if key in folders or key in CONTAINER_KEYS:
-                is_user = key in folders
-                title = folders[key]["title"] if is_user else key
-                expanded = store.is_expanded(key, default=is_user)
-                head = tk.Frame(inner, bg=bg); head.pack(fill="x", padx=6, pady=1)
-                header = tk.Button(head, text=f"{'▾' if expanded else '▸'}  ◈  {clip(title, 16)}",
-                                   command=lambda k=key, x=expanded: toggle(k, x), bg=bg, fg=ACCENT if expanded else TEXT,
-                                   activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                                   padx=10, pady=8, font=("Segoe UI", 9), cursor="hand2")
-                header.pack(side="left", fill="x", expand=True)
-                header.bind("<Button-3>", lambda ev, k=key: self._sidebar_folder_menu(k, ev))
-                if not is_user:
-                    tk.Button(head, text="↗", command=lambda k=key: self.open_module(k), bg=bg, fg=MUTED,
-                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, width=2,
-                              cursor="hand2").pack(side="right")
-                if expanded:
-                    for entry in store.entries(key):
-                        missing = store.status(entry) == "missing"
-                        row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24, 6))
-                        entry_name = MODULE_DISPLAY_NAMES.get(entry.get("target"), entry["name"]) if entry.get("kind") == "module" else entry["name"]
-                        item = tk.Button(row, text=("⚠ " if missing else "· ") + clip(entry_name),
-                                         command=lambda k=key, e=entry: self.launch_folder_entry(k, e), bg=bg,
-                                         fg=WARN if missing else MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
-                                         relief="flat", bd=0, anchor="w", padx=8, pady=5, font=("Segoe UI", 9), cursor="hand2")
-                        item.pack(fill="x")
-                        item.bind("<Button-3>", lambda ev, k=key, e=entry: self._sidebar_entry_menu(k, e, ev))
-                    row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24, 6))
-                    tk.Button(row, text="+  Add app", command=lambda k=key, t=title: self._open_add_app_dialog(k, self._notify_folders_changed, t),
-                              bg=bg, fg=MUTED, activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
-                              anchor="w", padx=8, pady=4, font=("Segoe UI", 8), cursor="hand2").pack(fill="x")
+            if key in folders:
+                render_container(key, folders[key]["title"], 0, True)
+            elif key in CONTAINER_KEYS:
+                render_container(key, key, 0, False)
             else:
-                button = tk.Button(inner, text=f"◈  {key}", command=lambda k=key: self.open_module(k), bg=bg, fg=TEXT,
-                                   activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                                   padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
+                button = tk.Button(inner, text=f"◈  {MODULE_DISPLAY_NAMES.get(key, key)}",
+                                   command=lambda k=key: self.open_module(k), bg=bg, fg=TEXT,
+                                   activebackground=PANEL_2, activeforeground=ACCENT,
+                                   relief="flat", bd=0, anchor="w", padx=16, pady=7,
+                                   font=("Segoe UI", 9), cursor="hand2")
                 button.pack(fill="x", padx=6, pady=1)
                 button.bind("<Button-3>", lambda ev, k=key: self._sidebar_module_menu(k, ev))
+
         if self.user.get("role") == "admin":
-            admin = tk.Button(inner, text="◈  APPS & USERS", command=self.open_apps_users, bg=bg, fg=ACCENT_2,
-                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                              padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
-            admin.pack(fill="x", padx=6, pady=(10, 1))
+            tk.Button(inner, text="◈  APPS & USERS", command=self.open_apps_users, bg=bg, fg=ACCENT_2,
+                      activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
+                      anchor="w", padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2").pack(
+                          fill="x", padx=6, pady=(10, 1))
         tk.Button(inner, text="+  New folder", command=self._new_sidebar_folder, bg=bg, fg=MUTED,
-                  activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w", padx=16, pady=8,
-                  font=("Segoe UI", 8), cursor="hand2").pack(fill="x", padx=6, pady=(8, 0))
+                  activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
+                  anchor="w", padx=16, pady=8, font=("Segoe UI", 8), cursor="hand2").pack(
+                      fill="x", padx=6, pady=(8, 0))
+
         canvas = self.__dict__.get("_sidebar_canvas")
         if canvas is not None:
             def on_wheel(event):
@@ -1444,9 +1475,12 @@ class DilaraApp:
             bind_wheel(inner)
             canvas.bind("<MouseWheel>", on_wheel)
 
-    def _sidebar_move(self, key, delta):
+    def _sidebar_move(self, key, delta, parent=None):
         _folders, default = self._sidebar_layout()
-        self._folder_store().move_in_order(key, delta, default)
+        siblings = [f["key"] for f in self._folder_store().child_folders(parent)] if parent else default
+        if parent is not None:
+            siblings += [e["id"] for e in self._folder_store().entries(parent)]
+        self._folder_store().move_in_order(key, delta, siblings, parent=parent)
         self._render_sidebar_tree()
 
     def _sidebar_module_menu(self, key, event):
@@ -1475,6 +1509,8 @@ class DilaraApp:
             items.append(("Open window", lambda: self.open_module(key)))
         items.append(("Add app…", lambda: self._open_add_app_dialog(key, self._notify_folders_changed, title)))
         if key in folders:
+            items.append(("New subfolder…", lambda: self._new_sidebar_folder(parent=key)))
+        if key in folders:
             items.append(("Rename…", lambda: self._rename_sidebar_folder(key)))
         items += [(None, None), ("Move up", lambda: self._sidebar_move(key, -1)), ("Move down", lambda: self._sidebar_move(key, 1))]
         if key in folders:
@@ -1497,16 +1533,18 @@ class DilaraApp:
     def _reserved_folder_names(self):
         return {k for k, _s, _d in MODULES}
 
-    def _new_sidebar_folder(self):
-        title = simpledialog.askstring("New folder", "Folder name:", parent=self.root)
+    def _new_sidebar_folder(self, parent=None):
+        folders, _default = self._sidebar_layout()
+        parent_title = folders[parent]["title"] if parent in folders else "HUB"
+        title = simpledialog.askstring("New folder", f"Folder name inside {parent_title}:", parent=self.root)
         if title is None:
             return
         try:
-            self._folder_store().create_folder(title, self._reserved_folder_names())
+            self._folder_store().create_folder(title, self._reserved_folder_names(), parent=parent)
         except AppFolderError as exc:
             messagebox.showerror("New folder", str(exc), parent=self.root); return
         self._record_activity("sidebar_folder_created", "SYSTEM")
-        self._render_sidebar_tree()
+        self._notify_folders_changed()
 
     def _rename_sidebar_folder(self, key):
         folders, _default = self._sidebar_layout()
