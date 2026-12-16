@@ -85,7 +85,7 @@ class AppFolderStore:
         if not isinstance(data, dict):
             data = {}
         base = self._empty()
-        data.setdefault("version", FORMAT_VERSION)
+        data["version"] = FORMAT_VERSION
         for key in ("seeded", "migrations"):
             if not isinstance(data.get(key), list):
                 data[key] = base[key]
