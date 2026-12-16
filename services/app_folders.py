@@ -36,7 +36,7 @@ CONTAINER_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 MAX_ENTRIES = 64
 MAX_NAME = 60
 MAX_NOTE = 140
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 VAULT_PREFIX = "vault:"
 FOLDER_PREFIX = "grp-"
 MAX_FOLDERS = 16
@@ -103,9 +103,16 @@ class AppFolderStore:
                    if isinstance(f, dict) and isinstance(f.get("key"), str) and isinstance(f.get("title"), str)] \
             if isinstance(layout.get("folders"), list) else []
         valid_folder_keys = {f["key"] for f in folders}
+        parent_map = {folder["key"]: folder["parent"] for folder in folders}
         for folder in folders:
-            if folder["parent"] not in valid_folder_keys or folder["parent"] == folder["key"]:
-                folder["parent"] = None
+            parent = folder["parent"]
+            seen = {folder["key"]}
+            while parent is not None and parent in parent_map:
+                if parent in seen:
+                    folder["parent"] = None
+                    break
+                seen.add(parent)
+                parent = parent_map.get(parent)
         child_order = layout.get("child_order", {}) if isinstance(layout.get("child_order"), dict) else {}
         child_order = {k: [x for x in v if isinstance(x, str) and x in valid_folder_keys]
                        for k, v in child_order.items()
