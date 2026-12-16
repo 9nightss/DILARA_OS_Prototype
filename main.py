@@ -63,25 +63,18 @@ MODULES = [
     ("DSPACE LIST", "Network atlas", "Country-based resource and site directory."),
     ("FTP LIST", "FTP / remote resources", "Country-based FTP and remote-resource directory."),
     ("THE EYE", "Camera matrix", "Camera registry and multi-feed workspace."),
-    ("KOD8", "Cryptographic workspace", "Cipher routing and .kod8 tooling."),
     ("D-ARCADE", "Game library", "Chess, Lightcycle, Tetris, Maze and Tic-tac-toe."),
     ("D-LLM", "Language model", "Local/custom assistant and model services."),
-    ("D-TERMINAL", "PowerShell console", "Standard and administrator PowerShell instances; elevation always requires a UAC prompt."),
-    ("CHAOS", "Network diagnostics", "Bounded, authorized diagnostics with scope and cancellation."),
     ("BROWSER", "DILARA Browser", "Custom Chromium-based browser with a dedicated local profile."),
+    ("D-TERMINAL", "PowerShell console", "Standard and administrator PowerShell instances; elevation always requires a UAC prompt."),
     ("FILES", "Virtual file system", "Per-user directory tree stored in an encrypted single-file vault."),
     ("NOTEPAD", "Text editor", "A lightweight editor for notes and text files."),
     ("STACK", "Stacked workspace", "Combine compatible modules in a tabbed class workspace."),
+    ("KOD8", "Cryptographic workspace", "Preserved CL1–CL8 cryptographic workspace and .kod8 tooling."),
 ]
 
-# Each of these modules is its own app. TODO(Fatih): replace the temporary paths with the real entry points.
-RESOURCE_APPS = {
-    "DSPACE LIST": APP_DIR / "legacy_modules" / "dilara 1.0" / "dspace.bat",
-    "FTP LIST":    APP_DIR / "legacy_modules" / "dilara 1.0" / "cyberstorm.bat",
-    "THE EYE":     APP_DIR / "legacy_modules" / "dilara 1.0" / "eye.bat",
-    "CHAOS":       APP_DIR / "legacy_modules" / "dilara 1.0" / "chaos.bat",
-}
-RESOURCE_KEYS = set(RESOURCE_APPS)
+# DSPACE, FTP and THE EYE are native resource directories, not batch-launched applications.
+RESOURCE_KEYS = {"DSPACE LIST", "FTP LIST", "THE EYE"}
 
 # Container classes: modules that hold an editable list of side-app buttons ("app folders").
 # The lists are stored per user inside the vault. These defaults are added once, on first use,
@@ -105,7 +98,7 @@ FOLDER_SEEDS = {
 # Ready-made sidebar folders, created once per user (name, title, module keys). They are ordinary
 # folders afterwards: rename, reorder or delete them, and the modules return to the main list.
 DEFAULT_SIDEBAR_FOLDERS = [
-    ("sidebar-libraries-v1", "Libraries", ("DSPACE LIST", "FTP LIST", "THE EYE")),
+    ("sidebar-core-v2", "CORE", ("DSPACE LIST", "FTP LIST", "THE EYE", "D-ARCADE")),
 ]
 FOLDER_KIND_LABEL = {"python": "Python app", "batch": "Batch launcher", "exe": "Program", "url": "Web link",
                      "folder": "Folder", "module": "DILARA module", "registry": "Added app"}
@@ -310,10 +303,8 @@ class DilaraApp:
         tk.Frame(session, bg=BORDER, height=1).pack(fill="x", padx=14, pady=(10, 12))
         tk.Label(session, text="SESSION", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(0, 6))
         for label, command, color in (("\u25a7  Wallpaper", self.open_wallpaper_menu, ACCENT_2),
-                                      ("\u25a4  Stack workspace", self.open_stacked_workspace, ACCENT),
                                       ("\u25a3  Save layout", self.save_state, ACCENT),
                                       ("\u24d8  About / status", self.about, TEXT),
-                                      ("\u25a6  Apps & Users", self.open_apps_users, ACCENT),
                                       ("\u21e5  Sign out", self.sign_out, TEXT)):
             tk.Button(session, text=label, command=command, bg="#0d141d", fg=color, activebackground=PANEL_2,
                       relief="flat", anchor="w", padx=16, pady=6, font=("Segoe UI", 9)).pack(fill="x", padx=6)
@@ -337,6 +328,7 @@ class DilaraApp:
         self.desktop.bind("<Configure>", self._desktop_resize)
         self._create_wallpaper_surface()
         self._apply_saved_wallpaper()
+        self._build_hub_overview()
         self.taskbar = tk.Frame(self.workspace, bg="#0c131c", height=43)
         self.taskbar.pack(fill="x", side="bottom")
         self.taskbar.pack_propagate(False)
@@ -344,6 +336,76 @@ class DilaraApp:
         self.task_buttons = tk.Frame(self.taskbar, bg="#0c131c")
         self.task_buttons.pack(side="left", fill="y")
         tk.Label(self.taskbar, text="LOCAL-FIRST  •  NO AUTO-ELEVATION", bg="#0c131c", fg=MUTED, font=("Consolas", 8)).pack(side="right", padx=15)
+
+
+    def _open_resource_url(self, url, key):
+        """Open a saved directory entry without changing its stored URL."""
+        if key == "THE EYE" and url.lower().startswith(("rtsp://", "rtmp://")) and sys.platform == "win32":
+            try:
+                subprocess.Popen(["cmd", "/c", "start", "", url], shell=False)
+            except OSError as exc:
+                messagebox.showerror(key, str(exc), parent=self.root)
+                return
+            self._record_activity("camera_stream_opened", key)
+            return
+        import webbrowser
+        webbrowser.open(url)
+        self._record_activity("resource_opened", key)
+
+    def _build_hub_overview(self):
+        """Persistent hub overview: live directory snippets and quick workspace access."""
+        frame = tk.Frame(self.desktop, bg=BG)
+        frame.place(relx=0.045, rely=0.055, relwidth=0.91, relheight=0.88)
+        self.hub_overview = frame
+        top = tk.Frame(frame, bg=BG)
+        top.pack(fill="x", pady=(4, 16))
+        tk.Label(top, text="DILARA // CORE HUB", bg=BG, fg=ACCENT,
+                 font=("Consolas", 17, "bold")).pack(anchor="w")
+        tk.Label(top, text="RESOURCE OVERVIEW  /  LOCAL SESSION", bg=BG, fg=MUTED,
+                 font=("Consolas", 8)).pack(anchor="w", pady=(3, 0))
+        cards = tk.Frame(frame, bg=BG)
+        cards.pack(fill="x")
+        definitions = [
+            ("DSPACE LIST", "DSPACE", "dspace_resources.json", "RESEARCH & REPOSITORIES"),
+            ("FTP LIST", "FTP", "ftp_resources.json", "REMOTE RESOURCE DIRECTORY"),
+            ("THE EYE", "THE EYE", "cameras.json", "CAMERA & STREAM DIRECTORY"),
+        ]
+        for key, title, filename, subtitle in definitions:
+            card = tk.Frame(cards, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
+            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
+            tk.Label(card, text=title, bg=PANEL, fg=ACCENT, font=("Consolas", 12, "bold")).pack(anchor="w")
+            tk.Label(card, text=subtitle, bg=PANEL, fg=MUTED, font=("Consolas", 7)).pack(anchor="w", pady=(2, 8))
+            path = self.user_dir / "resources" / filename
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                items = raw if isinstance(raw, list) else []
+            except (OSError, json.JSONDecodeError):
+                items = []
+            if not items:
+                tk.Label(card, text="NO REGISTERED RESOURCES", bg=PANEL, fg=MUTED,
+                         font=("Consolas", 8)).pack(anchor="w", pady=(4, 10))
+            for item in items[:3]:
+                row = tk.Frame(card, bg=PANEL_2, padx=7, pady=5)
+                row.pack(fill="x", pady=2)
+                caption = f"{item.get('country', 'Global')}  /  {item.get('label', 'Unnamed')}"
+                tk.Label(row, text=caption[:42], bg=PANEL_2, fg=TEXT,
+                         font=("Segoe UI", 8), anchor="w").pack(fill="x")
+                tk.Button(row, text="OPEN ↗", command=lambda u=item.get("url", ""), k=key: self._open_resource_url(u, k),
+                          bg=PANEL_2, fg=ACCENT, activebackground=BORDER, relief="flat", bd=0,
+                          font=("Consolas", 7), anchor="w").pack(anchor="w")
+            tk.Button(card, text="OPEN DIRECTORY  →", command=lambda k=key: self.open_module(k),
+                      bg="#1b3038", fg=ACCENT, activebackground=BORDER, relief="flat",
+                      padx=9, pady=6, font=("Consolas", 8)).pack(anchor="w", pady=(9, 0))
+        quick = tk.Frame(frame, bg=BG)
+        quick.pack(fill="x", pady=(18, 0))
+        tk.Label(quick, text="WORKSPACES", bg=BG, fg=MUTED,
+                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(0, 7))
+        for key, label in (("D-ARCADE", "D-ARCADE"), ("D-LLM", "D-LLM"),
+                           ("BROWSER", "BROWSER"), ("D-TERMINAL", "TERMINAL"),
+                           ("NOTEPAD", "NOTEPAD"), ("KOD8", "KOD8")):
+            tk.Button(quick, text=label, command=lambda k=key: self.open_module(k),
+                      bg=PANEL, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
+                      relief="flat", padx=12, pady=8, font=("Consolas", 8)).pack(side="left", padx=(0, 7))
 
     def _create_wallpaper_surface(self):
         """Create a static blank-color desktop surface; animation is opt-in via a chosen GIF."""
@@ -515,15 +577,13 @@ class DilaraApp:
         tk.Label(body, text=key, bg=PANEL, fg=ACCENT, font=("Segoe UI", 22, "bold")).pack(anchor="w")
         tk.Label(body, text=win.subtitle.upper(), bg=PANEL, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(1, 10))
         if key in RESOURCE_KEYS:
-            self._build_resource_launcher(win)
+            self._build_resource_workspace(win)
         elif key == "D-ARCADE":
             self._build_arcade_workspace(win)
         elif key == "D-LLM":
             self._build_llm_workspace(win)
         elif key == "D-TERMINAL":
             self._build_terminal_workspace(win)
-        elif key == "CHAOS":
-            self._build_chaos_workspace(win)
         elif key == "BROWSER":
             self._build_browser_workspace(win)
         elif key == "FILES":
@@ -1007,7 +1067,7 @@ class DilaraApp:
         tk.Label(toolbar, text="Label", bg=PANEL, fg=MUTED).pack(side="left", padx=(6, 0))
         label = tk.Entry(toolbar, bg="#0a1119", fg=TEXT, insertbackground=TEXT, relief="flat", width=18)
         label.pack(side="left", padx=6)
-        field_label = "Camera stream URL" if key == "EYE" else ("FTP URL" if key == "CYBERSTORM" else "URL")
+        field_label = "Camera stream URL" if key == "THE EYE" else ("FTP URL" if key == "FTP LIST" else "URL")
         tk.Label(body, text=field_label, bg=PANEL, fg=MUTED).pack(anchor="w")
         url = tk.Entry(body, bg="#0a1119", fg=TEXT, insertbackground=TEXT, relief="flat")
         url.pack(fill="x", pady=(3, 8), ipady=5)
@@ -1019,7 +1079,8 @@ class DilaraApp:
         tree.pack(side="left", fill="both", expand=True)
         scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=tree.yview); scrollbar.pack(side="right", fill="y")
         tree.configure(yscrollcommand=scrollbar.set)
-        store_path = self.user_dir / "resources" / ("cameras.json" if key == "EYE" else "ftp_resources.json" if key == "CYBERSTORM" else "dspace_resources.json")
+        resource_file = {"THE EYE": "cameras.json", "FTP LIST": "ftp_resources.json"}.get(key, "dspace_resources.json")
+        store_path = self.user_dir / "resources" / resource_file
         def read_items():
             try:
                 raw = json.loads(store_path.read_text(encoding="utf-8"))
@@ -1051,14 +1112,7 @@ class DilaraApp:
             sel=tree.selection()
             if not sel: return
             item=items[int(sel[0])]
-            if key == "EYE":
-                try: subprocess.Popen(["cmd", "/c", "start", "", item["url"]], shell=False)
-                except OSError as exc: messagebox.showerror(key, str(exc))
-                self._record_activity("camera_stream_opened", key)
-            else:
-                import webbrowser
-                webbrowser.open(item["url"])
-                self._record_activity("resource_opened", key)
+            self._open_resource_url(item["url"], key)
         tree.bind("<Double-1>", open_selected)
         tk.Label(body, text="Double-click an entry to open it. EYE launches streams in the system handler; this first pass does not decode/embed video.", bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=490, justify="left").pack(anchor="w", pady=(5, 0))
         refresh()
@@ -1295,8 +1349,8 @@ class DilaraApp:
         """(user folders by key, default top-level key order). Modules inside a user folder leave the top level."""
         store = self._folder_store()
         folders = {f["key"]: f for f in store.folders()}
-        hidden = store.hidden_modules(exclude=set(CONTAINER_KEYS))
-        default = [k for k, _s, _d in MODULES if k != "STACK" and k not in hidden] + list(folders)
+        hidden = store.hidden_modules()
+        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + list(folders)
         return folders, default
 
     def _popup_menu(self, items, event):
@@ -1364,6 +1418,11 @@ class DilaraApp:
                                    padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
                 button.pack(fill="x", padx=6, pady=1)
                 button.bind("<Button-3>", lambda ev, k=key: self._sidebar_module_menu(k, ev))
+        if self.user.get("role") == "admin":
+            admin = tk.Button(inner, text="◈  APPS & USERS", command=self.open_apps_users, bg=bg, fg=ACCENT_2,
+                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                              padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
+            admin.pack(fill="x", padx=6, pady=(10, 1))
         tk.Button(inner, text="+  New folder", command=self._new_sidebar_folder, bg=bg, fg=MUTED,
                   activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w", padx=16, pady=8,
                   font=("Segoe UI", 8), cursor="hand2").pack(fill="x", padx=6, pady=(8, 0))
@@ -1714,6 +1773,9 @@ class DilaraApp:
         run_btn=tk.Button(body,text="Run one TCP check",command=check,bg=ACCENT,fg="#071014",relief="flat",padx=12,pady=7); run_btn.pack(anchor="w")
 
     def open_apps_users(self):
+        if self.user.get("role") != "admin":
+            messagebox.showwarning("Apps & Users", "This workspace is available to administrators only.", parent=self.root)
+            return
         top = tk.Toplevel(self.root); top.title("DILARA // Apps & Users"); top.geometry("760x620"); top.configure(bg=BG)
         tk.Label(top, text="APPS & USERS", bg=BG, fg=ACCENT, font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=18, pady=(16, 3))
         tk.Label(top, text="DILARA can discover added apps from apps/<folder>/app.json or register them here. Registration never executes the app automatically.", bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=700, justify="left").pack(anchor="w", padx=18, pady=(0, 12))
