@@ -1598,8 +1598,6 @@ class DilaraApp:
     def _sidebar_move(self, key, delta, parent=None):
         _folders, default = self._sidebar_layout()
         siblings = [f["key"] for f in self._folder_store().child_folders(parent)] if parent else default
-        if parent is not None:
-            siblings += [e["id"] for e in self._folder_store().entries(parent)]
         self._folder_store().move_in_order(key, delta, siblings, parent=parent)
         self._render_sidebar_tree()
 
