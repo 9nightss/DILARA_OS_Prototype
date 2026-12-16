@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "seeded": [
+    "D-ARCADE",
+    "D-LLM"
+  ],
+  "migrations": [
+    "dllm-default-modules-v1",
+    "sidebar-libraries-v1"
+  ],
+  "containers": {
+    "D-ARCADE": [
+      {
+        "id": "85b4bfa267",
+        "name": "Chess 1",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-CHESS-main/chess_gui.py",
+        "note": "pillow"
+      },
+      {
+        "id": "a0d070c0f1",
+        "name": "Chess 2",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-CHESS-main/chess_gui_v2.py",
+        "note": "pillow"
+      },
+      {
+        "id": "11a5db62f6",
+        "name": "Tetris",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-TETRIS-main/D-ARCADE-TETRIS.py",
+        "note": "pygame"
+      },
+      {
+        "id": "7ee9cff4b9",
+        "name": "Lightcycle",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-Trolightcycle-main/D-ARCADE-Tron-Lightcycle.py",
+        "note": "pygame"
+      },
+      {
+        "id": "a16f924d0f",
+        "name": "Maze 1",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-MAZE-DEMO/D-ARCADE_MAZEGPT.py",
+        "note": "tkinter / source-dependent"
+      },
+      {
+        "id": "2117ec9e9a",
+        "name": "Maze 2",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-MAZE-DEMO/D-ARCADE_MAZEGEMİNİ.py",
+        "note": "tkinter / source-dependent"
+      },
+      {
+        "id": "c5c069f5b4",
+        "name": "Maze 3",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/D-ARCADE-MAZE-DEMO/D-ARCADE_MAZEGEMİNİ2.py",
+        "note": "tkinter / source-dependent"
+      },
+      {
+        "id": "b2589c9b93",
+        "name": "Tic-tac-toe 1",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/magenta-tictactoe-main/magenta-tic-tac-toe.py",
+        "note": "console"
+      },
+      {
+        "id": "14c3157fba",
+        "name": "Tic-tac-toe 2",
+        "kind": "python",
+        "target": "legacy_modules/D-ARCADE CLASS/magenta-tictactoe-main/tic_tac_toe_v2.py",
+        "note": "console"
+      }
+    ],
+    "D-LLM": [],
+    "grp-7c507389": [
+      {
+        "id": "610066f927",
+        "name": "DSPACE LIST",
+        "kind": "module",
+        "target": "DSPACE LIST",
+        "note": "Network atlas"
+      },
+      {
+        "id": "e09abc7fb2",
+        "name": "FTP LIST",
+        "kind": "module",
+        "target": "FTP LIST",
+        "note": "FTP / remote resources"
+      },
+      {
+        "id": "f5685ffadd",
+        "name": "THE EYE",
+        "kind": "module",
+        "target": "THE EYE",
+        "note": "Camera matrix"
+      }
+    ]
+  },
+  "layout": {
+    "order": [
+      "grp-7c507389",
+      "KOD8",
+      "D-ARCADE",
+      "D-LLM",
+      "D-TERMINAL",
+      "CHAOS",
+      "BROWSER",
+      "FILES",
+      "NOTEPAD"
+    ],
+    "expanded": {
+      "grp-7c507389": true,
+      "D-ARCADE": true
+    },
+    "folders": [
+      {
+        "key": "grp-7c507389",
+        "title": "Libraries"
+      }
+    ]
+  }
+}

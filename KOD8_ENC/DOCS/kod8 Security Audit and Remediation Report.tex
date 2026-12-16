@@ -1,0 +1,360 @@
+```latex:kod8_cryptanalysis.tex
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{TeX Gyre Cursor}[Scale=0.88]
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{framed}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue,
+  pdftitle={Security Audit and Remediation Report: KOD8 (v3.1, Deployment Status Addendum)},
+  pdfauthor={Fatih ULUSOY}
+}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codekw}{RGB}{0,90,150}
+\definecolor{codestr}{RGB}{140,20,20}
+\definecolor{codecomm}{RGB}{110,110,110}
+\definecolor{live}{RGB}{20,120,70}
+\definecolor{legacy}{RGB}{160,110,10}
+\definecolor{danger}{RGB}{180,30,30}
+\definecolor{noticebg}{RGB}{255,246,230}
+\definecolor{noticeline}{RGB}{200,150,40}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecomm}\itshape,
+  stringstyle=\color{codestr},
+  showstringspaces=false,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=single,
+  framesep=4pt,
+  language=Python,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  xleftmargin=1.2em,
+  tabsize=4
+}
+
+\newcommand{\live}{\textcolor{live}{\textbf{LIVE}}}
+\newcommand{\legacytag}{\textcolor{legacy}{\textbf{LEGACY / UNUSED}}}
+
+\colorlet{shadecolor}{noticebg}
+\newenvironment{notice}
+  {\begin{shaded*}}
+  {\end{shaded*}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Security Audit \& Remediation: KOD8}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+\title{\textbf{Security Audit and Remediation Report\\
+KOD8\\
+\large v3.1 --- Deployment Status Addendum}}
+\author{A. Fatih ULUSOY}
+\date{December 2026 (originally November 2026, v3.0)}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+The KOD8 cipher engine's architecture was originally evaluated in August 2026 (v2.0) as a
+classical product cipher optimized for heuristic obfuscation against automated decoding agents,
+and found to carry three critical mathematical vulnerabilities under Kerckhoffs's principle (an
+S-box seed collapse, a static CBC initialization vector, and a frequency-analyzable substitution
+step). The November 2026 (v3.0) report that this document revises described a redesign that
+replaces those primitives with FIPS-validated cryptography --- AES-256-GCM, HKDF-SHA-384,
+keyed HMAC-SHA-384 --- organized as a ten-node pipeline, plus a new CL9 split-key architecture for
+external-drive encryption. \textbf{That redesign is real and the engineering in it is sound, but
+this addendum corrects a scope error in how v3.0 was written}: the redesigned pipeline exists only
+in a standalone reference file (\texttt{kod8\_unified.py}) that nothing in the shipped application
+imports. The pipeline a user of the running KOD8 desktop app actually exercises for text and files
+under 64\,MiB (\texttt{kod8\_engine.py}, strategies CL1--CL8) was never migrated to the v3.0 design
+--- it is still the pre-pivot classical obfuscation pipeline, now honestly re-labeled rather than
+re-engineered. Separately, since v3.0, a genuinely new and genuinely deployed component has been
+added: \texttt{kod8\_stream.py}, a chunked AES-256-GCM container for files that are too large for
+the text pipeline, wired directly into the application's Encrypt/Decrypt buttons and verified by
+an automated self-test suite. Section~\ref{sec:status} is the load-bearing correction in this
+revision; Sections~\ref{sec:v2findings}--\ref{sec:cl9} are the original v3.0 content, retained with
+targeted corrections, describing the \texttt{kod8\_unified.py} reference design; Section~\ref{sec:stream}
+is new.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Deployment Status (This Revision)}
+\label{sec:status}
+% =====================================================================
+
+\begin{notice}
+\noindent\textbf{Read this section before acting on anything else in this document.} Everything in
+Sections~\ref{sec:pivot}--\ref{sec:cl9} describes \texttt{kod8\_unified.py}, a complete, separate
+pipeline and desktop application that \textbf{nothing in the shipped app imports}. If you are
+deciding whether a vulnerability below still applies to a user running KOD8 today, the answer
+depends entirely on which file is in scope --- use the table below.
+\end{notice}
+
+\vspace{0.5em}
+
+\begin{longtable}{p{0.24\textwidth}p{0.14\textwidth}p{0.14\textwidth}p{0.4\textwidth}}
+\toprule
+\textbf{Component} & \textbf{File} & \textbf{Status} & \textbf{What it actually runs} \\
+\midrule
+\endhead
+Text / small-file encrypt-decrypt (what a user of the app exercises for anything under 64\,MiB) &
+  \texttt{kod8\_engine.py} & \live &
+  The \emph{pre-v3.0} classical pipeline (CL1--CL8): hash-keyed repeating XOR streams, constant
+  byte shifts, string reversal. No AES, no HKDF, no authentication tag. Several step names (e.g.\
+  \texttt{op\_mlkem\_encap}, \texttt{op\_aegis256x}) name real algorithms the code does not
+  implement --- see \texttt{kod8\_node\_atlas.tex} for the full per-function mapping. \\
+Large-file / \texttt{.kod8s} container encrypt-decrypt (anything 64\,MiB+) &
+  \texttt{kod8\_stream.py} & \live &
+  Real, chunked AES-256-GCM with HKDF-SHA256 key derivation. New since v3.0; see
+  Section~\ref{sec:stream}. This is currently the only FIPS-aligned primitive a real user of the
+  app actually exercises. \\
+The v3.0 redesign described below: ten-node pipeline (HKDF-SHA384, AES-256-GCM, HMAC-SHA384,
+  outer SHA-512, framing) &
+  \texttt{kod8\_unified.py} & \legacytag &
+  Implemented and internally self-consistent, but unreachable --- it is its own standalone
+  Tkinter application, not a library the shipped app calls into. \\
+CL9 split-key disk provisioning &
+  \texttt{kod8\_unified.py} & \legacytag &
+  The HKDF fusion of host/drive tokens is real. The disk-formatting and OS-encryption-engine
+  steps are not: \texttt{execute\_disk\_provisioning} is self-labeled ``Demonstrative Logic'' in
+  its own docstring and only logs what a real implementation would run --- see
+  Section~\ref{sec:cl9-status}. \\
+\bottomrule
+\end{longtable}
+
+\textbf{Practical consequence.} Every vulnerability fix claimed in Section~\ref{sec:pivot}
+(S-box collapse, static IV, frequency analysis, missing authentication) was real for the v2.0
+pipeline and is genuinely absent from \texttt{kod8\_unified.py}'s redesign. None of those fixes
+have reached the pipeline end users of the shipped application actually depend on. If a future
+audit is asked ``is KOD8 FIPS-aligned today,'' the honest answer is: for large files, yes
+(Section~\ref{sec:stream}); for text and small files, no --- CL1--CL8 is unchanged classical
+obfuscation, now accurately documented as such rather than re-engineered.
+
+% =====================================================================
+\section{Introduction and Original Findings (v2.0)}
+\label{sec:v2findings}
+% =====================================================================
+
+The prior cryptanalysis of KOD8 v2.0 established that while the cipher successfully fulfilled its
+mandate as an obfuscation layer, it suffered from critical mathematical vulnerabilities when
+exposed to a targeted cryptanalytic adversary under Kerckhoffs's principle.
+
+The primary findings requiring remediation were:
+\begin{enumerate}[leftmargin=1.6em]
+    \item \textbf{S-Box Entropy Collapse:} The Fisher-Yates shuffle derived its seed from a positional digit sum, reducing a nominal $10^8$ key space to a trivial 325 candidate states.
+    \item \textbf{Static IV Reuse:} The \texttt{op\_block\_xor\_cbc} primitive utilized the literal key string as the initialization vector, destroying semantic security and rendering identical plaintexts into identical ciphertexts.
+    \item \textbf{Classical Frequency Vulnerability:} The \texttt{op\_vigenere\_tr} step was constrained to single-digit decimal shifts, enabling instantaneous key recovery via Pearson's chi-square test without brute-force computation.
+\end{enumerate}
+
+These three findings motivated the v3.0 redesign described next. They remain historically accurate
+as a description of the pipeline audited at the time; that pipeline is not the one shipped today
+under either live component in Section~\ref{sec:status}.
+
+% =====================================================================
+\section{The v3.0 Redesign (as implemented in \texttt{kod8\_unified.py})}
+\label{sec:pivot}
+% =====================================================================
+
+To meet the stated compliance goals, the v3.0 design abandons proprietary byte-scrambling in
+favor of a layered protocol built from standard library primitives. The hardcoded string
+(\texttt{86247931}) no longer acts as direct key material; instead it dictates the \emph{pipeline
+topology} and serves as the Initial Keying Material (IKM) for a secure derivation function. This
+design is implemented, and is implemented correctly, in \texttt{kod8\_unified.py} --- see
+Section~\ref{sec:status} for why that does not mean it protects an end user today.
+
+\subsection{Resolution of the v2.0 Findings (within \texttt{kod8\_unified.py})}
+\begin{itemize}[leftmargin=1.6em]
+    \item \textbf{S-Box Collapse Mitigated:} Key expansion is handled exclusively by \textbf{HKDF-SHA-384} (RFC 5869), deriving independent 256-bit AES and 384-bit HMAC keys from a unique 16-byte random salt per file.
+    \item \textbf{Static IV Replaced:} Bulk encryption is handled by \textbf{AES-256-GCM} with a fresh, cryptographically random 96-bit nonce (\texttt{os.urandom(12)}) per encryption, restoring semantic security.
+    \item \textbf{Frequency Attacks Eliminated:} The classical byte-shift/substitution steps are gone from this pipeline entirely. Confidentiality rests on Galois/Counter Mode.
+    \item \textbf{Authentication Implemented (plaintext side):} \textbf{HMAC-SHA-384}, keyed and verified with a constant-time comparison, signs the compressed plaintext before encryption. This is the pipeline's real tamper-detection control.
+\end{itemize}
+
+\textbf{Correction to the original v3.0 text:} that version additionally described the pipeline's
+outer SHA-512 step as part of ``Authentication Implemented,'' on the theory that it caught
+tampering. It does not. \texttt{node\_3\_outer\_hash} is an \emph{unkeyed} SHA-512 computed over
+the already-encrypted payload: anyone able to modify the ciphertext can recompute a matching
+SHA-512 over their modification without knowing any key, so this step catches accidental
+corruption only, never deliberate tampering. It is listed correctly, as integrity-adjacent but not
+authenticating, in Section~\ref{sec:toposub} below.
+
+% =====================================================================
+\section{The Topological Pipeline (\texttt{kod8\_unified.py} reference design)}
+\label{sec:topology}
+% =====================================================================
+
+The \texttt{kod8\_unified.py} implementation maps the hardcoded numeric trace
+($8 \to 6 \to 2 \to 4 \to 7 \to 9 \to 3 \to 1$) to the structural roles below, avoiding redundant
+double-encryption while maintaining defense-in-depth.
+
+\subsection{Node roles}
+\label{sec:toposub}
+\begin{description}[leftmargin=1.4em, style=nextline]
+    \item[\textbf{Node 8: Key Expansion (HKDF-SHA-384)}]
+    Generates a unique 16-byte salt per file. Combines the salt and the base key via HMAC-based Extract-and-Expand to produce independent session keys for AES and HMAC operations. Real, and the pipeline's actual source of per-file key independence.
+    \item[\textbf{Node 6: Data Preparation (Zlib)}]
+    Compresses plaintext to reduce payload size and eliminate some predictable structure prior to cryptographic processing. Real \texttt{zlib} compression; no cryptographic property claimed or needed here.
+    \item[\textbf{Node 2: Post-Quantum Wrap}]
+    Allocates a 32-byte header reservation for a future ML-KEM-768 (FIPS 203) hybrid key encapsulation. \textbf{As implemented today this reservation is 32 constant zero bytes} --- it provides no post-quantum protection yet; it is a placeholder for a not-yet-implemented step, not an active defense against harvest-now-decrypt-later attacks.
+    \item[\textbf{Node 4: Plaintext Auth (HMAC-SHA-384)}]
+    Cryptographically signs the compressed data to prove origin authenticity before the bulk scramble. This is the pipeline's genuine authentication control (see the correction in Section~\ref{sec:pivot}).
+    \item[\textbf{Node 7: Bulk Encryption (AES-256-GCM)}]
+    Provides the core authenticated confidentiality envelope. Operates on the full in-memory buffer in a single invocation --- no chunking, so this node carries the same memory-scaling cost for large inputs that \texttt{kod8\_stream.py} (Section~\ref{sec:stream}) was built to avoid for files the shipped app actually exposes to users.
+    \item[\textbf{Node 9: Ciphertext Framing}]
+    Pads the resulting encrypted binary to a multiple of 1024 bytes using a marker byte, obscuring the exact plaintext length to the nearest kilobyte. Not a cryptographic operation on its own; a length-obscuring convenience only.
+    \item[\textbf{Node 3: Outer Integrity (SHA-512)}]
+    Computes a hash of the entire framed payload, checked before decryption proceeds. \textbf{Unkeyed --- detects accidental corruption only, not deliberate tampering} (see the correction above). The pipeline's real tamper detection is Node 4.
+    \item[\textbf{Node 1: Terminal Encoding (Strict Base64 + Reversal)}]
+    ASCII armoring for safe transit, combined with a non-cryptographic string reversal applied outside the AES-GCM envelope. Cosmetic/branding only; contributes no entropy and should not be read as a security control.
+\end{description}
+
+% =====================================================================
+\section{CL9: Split-Key Disk Provisioning}
+\label{sec:cl9}
+% =====================================================================
+
+A stated operational requirement was secure management of external USB/SSD drives without relying
+on single passphrases or commercial telemetry-gated lockouts. The v3.0 design response is CL9, a
+split-key provisioner, implemented in \texttt{kod8\_unified.py}'s own standalone UI.
+
+\subsection{Design}
+Drives are intended to be formatted into two partitions: Volume A, a small unencrypted partition
+holding a random \texttt{Drive\_Token.key}; and Volume B, the remaining capacity, encrypted by the
+OS's native cipher (BitLocker AES-XTS or LUKS2). The authorized host machine holds a matching
+\texttt{Host\_Token.key}. On insertion, the two tokens are fused via HKDF-SHA-384 into a 256-bit
+master key, which is then formatted for the target OS's native bootloader key format (\texttt{.bek}
+for BitLocker, raw binary for LUKS) rather than being used to encrypt disk blocks directly. If the
+design were fully implemented and the host token kept secure, the stated benefit would hold: the
+drive alone is insufficient to derive the master key without the host's token.
+
+\subsection{Implementation status --- read before relying on this}
+\label{sec:cl9-status}
+\begin{itemize}[leftmargin=1.6em]
+    \item The HKDF fusion step (\texttt{run\_disk\_provisioning}) is implemented and is real HKDF-SHA384 over two genuine 64-byte random tokens.
+    \item \textbf{The disk operations are not implemented.} \texttt{execute\_disk\_provisioning} states in its own docstring that it is ``Demonstrative Logic.'' It does not invoke \texttt{diskpart}, \texttt{manage-bde}, or \texttt{cryptsetup} against any real device; every formatting/encryption step is a logged string describing what a production implementation would do. The one real filesystem side effect is that it writes a genuine random host token to \texttt{\textasciitilde{}/.kod8\_keys/} on the local machine.
+    \item The removable-drive filter (\texttt{get\_removable\_drives}) uses a hardcoded two-letter exclusion (\texttt{not p.device.startswith(('C:', 'X:'))}) rather than a positive allowlist of confirmed-external bus types. This is a weak safety check in its own right, independent of whether the formatting step it gates is real.
+    \item This entire feature, including its own UI tab, is reachable only by running \texttt{kod8\_unified.py} directly. It is not present anywhere in the application described to end users.
+\end{itemize}
+
+Until the disk-write steps are implemented against a vetted, fail-closed drive-safety design
+(snapshot-based enumeration, an explicit allowlist of external bus types, typed destination
+confirmation, and a dry-run mode that is exercised before any live path is enabled) and that
+implementation is wired into the shipped application, CL9 should be described to stakeholders as a
+\emph{validated key-derivation design with an unimplemented execution layer}, not as a shipped
+security feature.
+
+% =====================================================================
+\section{KOD8 Stream: Large-File Streaming AEAD}
+\label{sec:stream}
+% =====================================================================
+
+New since the original v3.0 report, and the one component in this document that is both real
+cryptography \emph{and} reachable by a real user today: \texttt{kod8\_stream.py}, wired directly
+into the desktop app's Encrypt/Decrypt controls for any input over 64\,MiB, or anything already
+recognized as a \texttt{.kod8s} container.
+
+\subsection{Why a separate engine}
+Neither \texttt{kod8\_engine.py} nor \texttt{kod8\_unified.py}'s pipeline scale to large files: both
+load the entire input into memory and copy it in full at each pipeline stage. For a 1\,GB file that
+is already several gigabytes of peak RAM; for multi-terabyte input it does not complete in any
+practical time regardless of available memory, because several steps in both pipelines are
+pure-Python per-byte loops. Reading such a file in chunks and feeding the same pipeline chunk by
+chunk would not fix this --- the bottleneck is the per-byte loop, not the read call --- so large
+files are instead routed to a different, chunk-native primitive built around hardware-accelerated
+AES-256-GCM.
+
+\subsection{Design}
+Each file is encrypted as a sequence of independently authenticated 16\,MiB chunks (the default;
+configurable), streamed directly from the source file to the destination file so peak memory stays
+proportional to chunk size, not file size. Key material is HKDF-SHA256 over the same shared legacy
+seed used elsewhere in the project, combined with a random 16-byte salt stored per-file in the
+container header --- every file gets an independently derived key even though the seed itself is
+public. Each chunk's AES-GCM nonce is a random per-file prefix plus an incrementing 8-byte counter,
+guaranteeing no (key, nonce) pair repeats within a file. The chunk index and an end-of-stream flag
+are bound into each chunk's associated data, so a truncated, reordered, duplicated, or tampered
+ciphertext stream fails decryption rather than silently decoding to the wrong bytes --- a property
+the two older pipelines' single-shot AES-GCM calls do not need to provide, since they have no
+multi-chunk ordering to protect in the first place. Chunking also keeps every individual AES-GCM
+invocation well under the $\sim$64\,GB-per-invocation limit NIST SP 800-38D recommends, which
+matters once file sizes reach the terabyte range this module was built for.
+
+\subsection{Verification}
+\texttt{kod8\_stream\_selftest.py} runs 20 checks: round trips at several sizes relative to the
+chunk size, container-type detection, rejection of a wrong key, detection of a single-byte
+ciphertext tamper, detection of truncation, detection of chunk duplication, detection of trailing
+data after the final chunk, an empty-file round trip, progress-callback correctness, and a 600\,MiB
+round trip that measures peak RSS directly (observed: under $\sim$150\,MiB, versus the several
+hundred percent of file size the whole-buffer pipelines would require) to substantiate the
+bounded-memory claim rather than asserting it. All 20 checks pass as of this revision. A separate
+headless GUI test drives the actual application widgets (not the module directly) through a full
+open $\to$ encrypt $\to$ reopen $\to$ decrypt $\to$ hash-compare cycle on a synthetic 120\,MiB file,
+confirming the wiring into \texttt{kod8\_ui.py}'s Encrypt/Decrypt buttons behaves correctly, not
+just the underlying functions in isolation.
+
+\subsection{What this module does not change}
+It has no effect on \texttt{kod8\_engine.py}; CL1--CL8 remain classical obfuscation as described in
+Section~\ref{sec:status}. It is not yet called from \texttt{services/kod8\_adapter.py}, so
+programmatic callers elsewhere in DILARA cannot yet reach it. Old \texttt{.kod8} files produced by
+the text pipeline and \texttt{.kod8s} containers are different, non-interchangeable formats by
+design --- see \texttt{kod8\_node\_atlas.tex} for where each one is handled.
+
+% =====================================================================
+\section{Conclusion}
+% =====================================================================
+
+The v2.0 vulnerabilities identified in the original audit were real, and the v3.0 redesign that
+addresses them --- HKDF-SHA-384 key expansion, AES-256-GCM authenticated encryption, keyed
+HMAC-SHA-384 plaintext authentication, and a split-key architecture for external drives --- is
+sound engineering, correctly distinguishing what it actually authenticates (Node 4's HMAC) from
+what merely detects accidental corruption (Node 3's unkeyed hash). The error this revision
+corrects is one of scope, not of cryptography: that redesign was written into
+\texttt{kod8\_unified.py}, a file nothing in the shipped application calls, while the pipeline a
+real user exercises for text and small files (\texttt{kod8\_engine.py}) was left unchanged and, in
+the original v3.0 document, undistinguished from the redesign. CL9's disk-provisioning execution
+layer remains explicitly unimplemented (self-labeled ``Demonstrative Logic'') regardless of which
+file is in scope. The one place the v3.0 cryptographic standard has actually reached a real user is
+\texttt{kod8\_stream.py}, built after v3.0 for large files and verified by an automated,
+tamper/truncation/duplication-aware self-test suite plus an end-to-end GUI test.
+
+The concrete path to making this report's original claims true for KOD8 as a whole is to either
+merge \texttt{kod8\_unified.py}'s validated pipeline into \texttt{kod8\_engine.py} (replacing CL1--CL8
+rather than running alongside it), or to retire \texttt{kod8\_unified.py} and rebuild the small-file
+path using the same approach already proven in \texttt{kod8\_stream.py}. Until one of those happens,
+this document and \texttt{kod8\_node\_atlas.tex} should be treated as the authoritative statement of
+which cryptographic guarantees actually apply to which file a user opens.
+
+\end{document}
+```eof

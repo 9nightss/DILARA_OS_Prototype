@@ -1,0 +1,374 @@
+```latex:kod8_node_atlas.tex
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{TeX Gyre Cursor}[Scale=0.88]
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue,
+  pdftitle={KOD8 Node Atlas: Primitive-Level Reference},
+  pdfauthor={Fatih ULUSOY}
+}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codekw}{RGB}{0,90,150}
+\definecolor{codestr}{RGB}{140,20,20}
+\definecolor{codecomm}{RGB}{110,110,110}
+\definecolor{live}{RGB}{20,120,70}
+\definecolor{legacy}{RGB}{160,110,10}
+\definecolor{danger}{RGB}{180,30,30}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecomm}\itshape,
+  stringstyle=\color{codestr},
+  showstringspaces=false,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=single,
+  framesep=4pt,
+  language=Python,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  xleftmargin=1.2em,
+  tabsize=4
+}
+
+\newcommand{\live}{\textcolor{live}{\textbf{LIVE}}}
+\newcommand{\legacy}{\textcolor{legacy}{\textbf{LEGACY}}}
+\newcommand{\realcrypto}{\textcolor{live}{real}}
+\newcommand{\labelonly}{\textcolor{danger}{label only}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small KOD8 Node Atlas}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+\title{\textbf{KOD8 Node Atlas\\
+\large Primitive-Level Reference for Troubleshooting and Onboarding}}
+\author{A. Fatih ULUSOY}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+This document is a reference, not an audit. Its purpose is narrow and practical: when something
+goes wrong in a KOD8 pipeline --- a decrypt that fails, a ciphertext that won't round-trip, a new
+engineer asking ``what does this function actually do'' --- this is where to look up the exact
+node responsible, what file it lives in, and what it actually does under the hood, independent of
+what its name suggests. Every primitive in the codebase is catalogued here individually: its file,
+whether that file is currently reachable from the shipped application (\live) or sits unused in the
+repository (\legacy), and whether its name describes a real cryptographic algorithm or is a
+\labelonly{} applied to a much simpler mechanism. The codebase currently has \textbf{three}
+separate pipelines across three files that do not share code with one another; confusing which one
+a given symptom belongs to is the single most common source of wasted troubleshooting time, so
+Section~\ref{sec:where} exists specifically to resolve that quickly. For the security posture and
+audit findings for the \live{} pipelines, see the companion document
+\texttt{kod8\_cryptanalysis.tex}; this atlas does not repeat those conclusions, only the mechanics
+each finding rests on.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Where Do I Look? (Quick Triage)}
+\label{sec:where}
+% =====================================================================
+
+\begin{longtable}{p{0.28\textwidth}p{0.1\textwidth}p{0.55\textwidth}}
+\toprule
+\textbf{Symptom / file touched} & \textbf{Status} & \textbf{Go to} \\
+\midrule
+\endhead
+Pasted ciphertext, or a small text file/document fails to encrypt or decrypt in the desktop app &
+  \live &
+  Section~\ref{sec:engine} (\texttt{kod8\_engine.py}) \\
+A file over 64\,MiB, or anything already saved as a \texttt{.kod8s} container, fails to
+  encrypt/decrypt, hangs, or the progress bar misbehaves &
+  \live &
+  Section~\ref{sec:stream} (\texttt{kod8\_stream.py}) \\
+Someone reports a bug in ``CL9'', disk provisioning, \texttt{node\_1}--\texttt{node\_10}, or a
+  \texttt{.bek}/LUKS key, or asks why \texttt{kod8\_unified.py} behaves differently from the
+  running app &
+  \legacy &
+  Section~\ref{sec:unified}. This file is not imported by \texttt{kod8\_ui.py} or by
+  \texttt{services/kod8\_adapter.py}; nothing in the shipped application can reach it. \\
+A bug report mentions AES-256-GCM, HKDF, or ML-KEM for a \emph{small text} encryption --- check
+  which engine actually ran first &
+  --- &
+  Those primitives are real in \texttt{kod8\_stream.py} (large files only, Section~\ref{sec:stream})
+  and in \texttt{kod8\_unified.py} (unreachable, Section~\ref{sec:unified}). The engine that
+  actually runs for small text, \texttt{kod8\_engine.py}, uses none of them --- see
+  Section~\ref{sec:engine}. \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\section{kod8\_engine.py --- CL1--CL8 Text/Small-File Pipeline (\live)}
+\label{sec:engine}
+% =====================================================================
+
+Imported directly by \texttt{kod8\_ui.py} (the desktop app) for any input under the 64\,MiB large-file
+threshold, and by \texttt{services/kod8\_adapter.py} for programmatic text encrypt/decrypt from the
+rest of the DILARA codebase. This is the pipeline an ordinary user of the app is running the vast
+majority of the time.
+
+\subsection{What it actually is}
+Every \texttt{op\_*} function below is a classical, reversible obfuscation transform: a repeating
+XOR keystream derived from a hash digest, a fixed byte shift, a reversible character substitution,
+or a string reversal/split. \textbf{None of them is the algorithm its name names.} The source
+comments already say this plainly (``Label only''); this table exists so that fact is as easy to
+find as the function itself.
+
+\begin{longtable}{p{0.21\textwidth}p{0.3\textwidth}p{0.42\textwidth}}
+\toprule
+\textbf{Function} & \textbf{Name implies} & \textbf{Actually does} \\
+\midrule
+\endhead
+\texttt{op\_mlkem\_encap} & ML-KEM (FIPS 203) key encapsulation &
+  Repeating XOR keystream from \texttt{SHA-256(key)}. No lattice math, no encapsulation, no
+  post-quantum property of any kind. \\
+\texttt{op\_blake3\_seed\_prep} & BLAKE3 seeding &
+  Repeating XOR keystream from \texttt{BLAKE2b(key, digest\_size=16)}. Not BLAKE3. \\
+\texttt{op\_rocca\_s\_stream} & Rocca-S (AEAD stream cipher) &
+  Repeating XOR keystream from \texttt{SHA-512(key)}. Not authenticated, not Rocca-S. \\
+\texttt{op\_aegis256x} & AEGIS-256X (AEAD) &
+  Repeating XOR keystream from \texttt{SHA-256(key + b"\_aegis")}. Not authenticated, not AEGIS. \\
+\texttt{op\_ascon128\_sponge} & ASCON-128 (NIST lightweight AEAD) &
+  Repeating XOR keystream from \texttt{MD5(key)}. Not a sponge construction, not authenticated,
+  and MD5 is itself a broken hash --- used here only as a keystream source, but still worth
+  flagging as the weakest digest in the pipeline. \\
+\texttt{op\_galois\_field\_mult} & Galois field (GF($2^8$)) multiplication &
+  Integer multiplication mod 256 by an odd multiplier derived from \texttt{key[0]}, inverted via
+  \texttt{pow(mult, -1, 256)} for decrypt. Genuinely invertible, but this is modular arithmetic
+  over $\mathbb{Z}/256\mathbb{Z}$, not $\mathrm{GF}(2^8)$ field arithmetic. \\
+\texttt{op\_base36\_pack} & Base-36 packing & Fixed +36 byte shift mod 256. No base conversion. \\
+\texttt{op\_prime\_affine\_transform} & Prime-modulus ($p=257$) affine cipher &
+  Fixed +13 byte shift mod 256. Not an affine map, not mod 257. \\
+\texttt{op\_vigornian\_sub} & A Vigen\`ere-family substitution & Fixed +7 byte shift mod 256. \\
+\texttt{op\_glevian\_block} & A named block cipher & XOR with the single constant byte
+  \texttt{0xAA}. Equivalent to flipping every other bit; trivially removable with one known
+  plaintext byte. \\
+\texttt{op\_turkish\_normalize} & Lossy transliteration &
+  A genuinely reversible escape scheme: Turkish letters (\c{c}, \u{g}, \i, \"{o}, \c{s}, \"{u} and
+  their capitals) are replaced with \texttt{"\textasciitilde{}" + ASCII letter}, and a literal
+  \texttt{"\textasciitilde{}"} is escaped as \texttt{"\textasciitilde{}\textasciitilde{}"}. This one
+  does what a reasonable reading of its name suggests, modulo the name not mentioning encoding at
+  all. \\
+\texttt{op\_dynamic\_split} & --- & Rotates the string by swapping its two halves
+  (second half moves in front of the first). \\
+\texttt{op\_full\_reverse} & --- & Reverses the entire string. Does exactly what it says. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Shared helpers}
+\texttt{\_to\_bytes}/\texttt{\_from\_bytes} convert between the pipeline's internal \texttt{bytes}
+representation and the base64 text form each step passes to the next (encrypting re-encodes to
+base64 after every step; decrypting base64-decodes before every step, with \texttt{validate=True}
+so malformed input fails loudly rather than being silently stripped). \texttt{\_xor\_stream} and
+\texttt{\_add\_shift} implement the two underlying mechanisms --- repeating-keystream XOR and
+constant modular shift --- that every \texttt{op\_*} above ultimately calls.
+
+\subsection{Strategy selection (CL1--CL8) and \texttt{run\_kod8\_pipeline}}
+Each \texttt{CLn} entry in \texttt{CIPHER\_LISTS} is a fixed, ordered list of eight of the steps
+above. \texttt{run\_kod8\_pipeline} auto-detects a strategy on encrypt (Turkish characters
+$\rightarrow$ CL8, all-ASCII-digit input $\rightarrow$ CL2, otherwise CL1) and \textbf{requires} an
+explicit \texttt{list\_id} on decrypt, since the ciphertext is plain base64 and carries no header
+identifying which list produced it --- the caller (the UI, or the \texttt{.kod8} file header it
+writes) is responsible for remembering that. Decrypting runs the same step list in reverse order.
+A wrong \texttt{list\_id}, wrong key, or corrupted input surfaces as a \texttt{ValueError} from
+whichever step's invertibility check fails first (base64 validation, or a UTF-8 decode at the very
+end) --- there is no dedicated integrity tag anywhere in this pipeline, so a tampered ciphertext
+that happens to stay valid base64/UTF-8 end-to-end will decrypt to silently wrong plaintext rather
+than raising. This is the single most important fact for troubleshooting a ``decrypted to garbage''
+report against this engine.
+
+% =====================================================================
+\section{kod8\_stream.py --- Large-File Streaming AEAD (\live)}
+\label{sec:stream}
+% =====================================================================
+
+Imported by \texttt{kod8\_ui.py} only (not yet wired into \texttt{services/kod8\_adapter.py}).
+Handles any file over \texttt{LARGE\_FILE\_THRESHOLD} (64\,MiB) and anything already recognized as
+a \texttt{.kod8s} container, entirely independently of \texttt{kod8\_engine.py} --- there is no
+shared code path between Section~\ref{sec:engine} and this one. This is the one component in the
+whole codebase where the primitive names and the actual mechanism match.
+
+\begin{longtable}{p{0.25\textwidth}p{0.68\textwidth}}
+\toprule
+\textbf{Function} & \textbf{Does} \\
+\midrule
+\endhead
+\texttt{\_derive\_key(salt, seed)} & \realcrypto{} HKDF-SHA256, 32-byte output, info string
+  \texttt{"KOD8-STREAM-v1"}. The seed is the same shared legacy value
+  (\texttt{86247931}) used across KOD8\_KEY and the CHAOS password elsewhere in the project, which
+  is public in source and therefore \emph{not} a secret on its own --- the real per-file secrecy
+  comes entirely from the 16-byte random salt stored in the container header, which makes every
+  file's derived key independent even though the seed is shared and known. \\
+\texttt{\_write\_header} / \texttt{\_read\_header} & Read/write the fixed 29-byte container header:
+  4-byte magic \texttt{"KD8S"}, 1-byte version, 16-byte salt, 4-byte random nonce prefix, 4-byte
+  chunk size. Rejects anything with the wrong magic, an unsupported version, or an implausible
+  chunk size (a corrupted or truncated header fails here, not deeper in the stream). \\
+\texttt{\_chunk\_nonce(prefix, index)} & 12-byte AES-GCM nonce = 4-byte random prefix (fixed per
+  file) $\|$ 8-byte big-endian chunk counter. Never repeats within a file, which is the hard
+  requirement for GCM safety. \\
+\texttt{\_chunk\_aad(index, is\_last)} & Associated data bound into every chunk's GCM tag: magic $\|$
+  version $\|$ chunk index $\|$ end-of-stream flag. This is what makes chunk reordering, deletion,
+  duplication, and truncation detectable --- GCM's own tag only proves a chunk's \emph{bytes}
+  weren't altered, not that it's in the right place in the stream. \\
+\texttt{encrypt\_file} / \texttt{decrypt\_file} & Stream the source file to the destination file in
+  \texttt{chunk\_size} (default 16\,MiB) pieces, one independent AES-256-GCM invocation per chunk.
+  Peak memory is O(chunk size), not O(file size) --- proven in \texttt{kod8\_stream\_selftest.py}
+  with a 600\,MiB round trip that holds peak RSS around 130--145\,MiB. Decrypt tries each frame as
+  both a non-final and final chunk (whichever AAD matches the tag is authoritative) and raises
+  \texttt{Kod8StreamError} on any truncation, tamper, duplication, or trailing-data condition ---
+  all four are exercised explicitly in the self-test. \\
+\texttt{is\_stream\_container(path)} & Peeks at the first 4 bytes only, to classify a file without
+  reading the rest of it. This is what \texttt{kod8\_ui.py} calls on every \texttt{Open} to decide
+  whether Encrypt should be refused (already a container) or Decrypt should be refused (not a
+  container) before any processing starts. \\
+\bottomrule
+\end{longtable}
+
+\textbf{GCM's per-invocation data limit.} NIST SP 800-38D recommends capping a single (key, nonce)
+pair at roughly 64\,GB of plaintext. Because every chunk here is its own GCM invocation with its
+own nonce, a multi-terabyte file is many small invocations rather than one giant one --- chunking
+exists for this cryptographic reason as much as for the memory-bound reason it was originally built
+to solve.
+
+% =====================================================================
+\section{kod8\_unified.py --- Standalone Legacy App (\legacy)}
+\label{sec:unified}
+% =====================================================================
+
+\textbf{Nothing in the current application imports this file.} It is a complete, self-contained
+Tkinter application with its own \texttt{App} class, its own CL1--CL8 pipeline (parallel to, and
+independent from, Section~\ref{sec:engine}), and its own ``OEM Disk Provisioning (CL9)'' tab. It
+predates the split into \texttt{kod8\_engine.py} / \texttt{kod8\_ui.py} / \texttt{kod8\_stream.py}
+and is kept in the repository as a reference for the node design that \texttt{kod8\_cryptanalysis.tex}
+originally audited --- that audit describes \emph{this} file's pipeline, not \texttt{kod8\_engine.py}'s.
+If you are asked to fix a bug and the symptom mentions \texttt{node\_1} through \texttt{node\_10},
+you are looking at this file, and the fix will not affect anything a user of the shipped app
+experiences unless this file is wired back in.
+
+\subsection{Node pipeline (its own CL1--CL8, text/file path)}
+\begin{longtable}{p{0.27\textwidth}p{0.11\textwidth}p{0.54\textwidth}}
+\toprule
+\textbf{Function} & \textbf{Real?} & \textbf{Does} \\
+\midrule
+\endhead
+\texttt{node\_8\_hkdf\_expand} & \realcrypto &
+  HKDF-SHA384, derives a 32-byte AES key and a 48-byte HMAC key from a 16-byte random per-file
+  salt and the shared \texttt{KOD8\_KEY} seed. \\
+\texttt{node\_6\_zlib\_compress} & \realcrypto &
+  \texttt{zlib} compression at level 9, applied to the plaintext before encryption. \\
+\texttt{node\_2\_pq\_wrap} & \labelonly &
+  Prepends 32 zero bytes (\texttt{b"\textbackslash x00" * 32}) on encrypt and strips them on
+  decrypt. This is a \emph{reserved placeholder} for a future ML-KEM-768 hybrid encapsulation ---
+  it currently provides zero post-quantum protection and zero protection of any kind; it is
+  32 constant bytes. \\
+\texttt{node\_4\_hmac\_sign} & \realcrypto &
+  Keyed HMAC-SHA384 over the compressed+wrapped plaintext, verified with
+  \texttt{hmac.compare\_digest} (constant-time) on decrypt. This is the pipeline's actual
+  authenticity/integrity guarantee on the plaintext side. \\
+\texttt{node\_7\_aes\_gcm} & \realcrypto &
+  AES-256-GCM, fresh random 12-byte nonce per call, whole buffer in a single invocation --- no
+  chunking, so this node has exactly the memory-scaling problem (full file in RAM, multiple times
+  over across the pipeline) that \texttt{kod8\_stream.py} (Section~\ref{sec:stream}) was built to
+  solve for files the UI actually exposes to users. \\
+\texttt{node\_9\_framing} & \labelonly &
+  Pads the ciphertext to a multiple of 1024 bytes using a \texttt{0x80} marker byte followed by
+  zero bytes, located on decrypt via \texttt{rfind(b"\textbackslash x80")}. Not a cryptographic
+  operation; a plain length-obscuring pad. \textbf{Name collision warning:} there is a
+  \emph{second}, unrelated function also called \texttt{node\_9}
+  (\texttt{node\_9\_oem\_framing}, see below) --- the ``9'' numbering is shared between two
+  different pipelines in this same file. \\
+\texttt{node\_3\_outer\_hash} & \textcolor{danger}{\textbf{unkeyed}} &
+  \texttt{SHA-512} over the already-encrypted payload, prepended and checked on decrypt.
+  \textbf{This is not a real integrity control}: because it is unkeyed, anyone who can modify the
+  ciphertext can also recompute a matching SHA-512 over their modification --- the check only
+  catches accidental corruption, never deliberate tampering. The pipeline's only real tamper
+  detection is \texttt{node\_4\_hmac\_sign}, which runs on the plaintext side, before AES-GCM. \\
+\texttt{node\_1\_terminal\_reverse} & \labelonly &
+  base64 encode, then reverse the resulting string (and the inverse on decrypt, after stripping
+  whitespace). Cosmetic/branding only --- a trivial, publicly-known transform with no effect on
+  entropy. \\
+\bottomrule
+\end{longtable}
+
+\subsection{CL9: OEM Disk Provisioning nodes}
+\begin{longtable}{p{0.33\textwidth}p{0.61\textwidth}}
+\toprule
+\textbf{Function} & \textbf{Does} \\
+\midrule
+\endhead
+\texttt{node\_9\_oem\_framing(\allowbreak key, os\_target)} & Prepends a hardcoded 8-byte
+  \texttt{.bek}-style header for \texttt{"Windows"}, or returns the raw key unchanged for
+  \texttt{"Linux"}. Raises for any other target. (The second, unrelated ``node\_9'' in this file
+  --- see the framing-collision note above.) \\
+\texttt{run\_disk\_provisioning(\allowbreak host\_token,\allowbreak drive\_token,\allowbreak os\_target)}
+  & Runs \texttt{node\_8\_hkdf\_expand(\allowbreak base\_key=host\_token,\allowbreak salt=drive\_token)}
+  and formats the result via \texttt{node\_9\_oem\_framing}. Genuine HKDF-SHA384 fusion of two
+  64-byte random tokens --- the cryptographic core of the split-key idea described in
+  \texttt{kod8\_cryptanalysis.tex} is real.\\
+\texttt{get\_removable\_drives()} & Filters \texttt{psutil.disk\_partitions()} by
+  \texttt{"removable" in p.opts} and \texttt{not p.device.startswith(\allowbreak('C:', 'X:'))}. This
+  hardcoded two-letter exclusion is a weak safety check on its own (the same pattern independently
+  flagged as fragile in the unrelated \texttt{LS-MasterFormat.py} reference tool) --- it is not the
+  snapshot/allowlist/typed-confirmation design used elsewhere for disk safety work, and this
+  function is not reachable from the shipped app regardless. \\
+\texttt{execute\_disk\_provisioning(\allowbreak drive\_letter,\allowbreak os\_target,\allowbreak log\_callback)} & Self-labeled in
+  its own docstring as \textbf{``Demonstrative Logic''}. It does \emph{not} call
+  \texttt{diskpart}, \texttt{manage-bde}, or \texttt{cryptsetup} --- every formatting/encryption
+  step is a \texttt{log\_callback(...)} string describing what a real implementation would do.
+  The one real side effect: it generates two genuine 64-byte random tokens and \textbf{writes the
+  host token to a real file} at \texttt{\textasciitilde{}/.kod8\_keys/\allowbreak<drive>\_host.token}
+  on disk. Nothing about the target drive is read, formatted, or encrypted. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Its own UI}
+\texttt{kod8\_unified.py} defines a complete second \texttt{App(tk.Tk)} with its own widget classes
+(\texttt{RButton}, \texttt{Chip}, \texttt{StageRow}) and a notebook with an
+\texttt{"OEM Disk Provisioning (CL9)"} tab calling \texttt{\_provision\_disk} $\to$
+\texttt{execute\_disk\_provisioning} on a background thread. This UI is never launched by anything
+in the current application; running it requires executing \texttt{kod8\_unified.py} directly.
+
+% =====================================================================
+\section{Revision Notes}
+% =====================================================================
+This atlas is a snapshot as of December 2026, alongside the \texttt{kod8\_stream.py} streaming
+module being wired into \texttt{kod8\_ui.py}'s Encrypt/Decrypt buttons for large files. If a node
+is added, removed, renamed, or moved between \live{} and \legacy{} status, update this document in
+the same change --- an out-of-date atlas is worse than none, since it will send the next person
+looking in the wrong file with full confidence.
+
+\end{document}
+```eof
