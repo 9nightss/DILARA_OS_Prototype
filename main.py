@@ -449,7 +449,7 @@ class DilaraApp:
     @staticmethod
     def _hub_resource_count(filename):
         try:
-            path = DATA_ROOT / "resources" / filename
+            path = self.user_dir / "resources" / filename
             data = json.loads(path.read_text(encoding="utf-8"))
             return len(data) if isinstance(data, list) else 0
         except (OSError, json.JSONDecodeError):
