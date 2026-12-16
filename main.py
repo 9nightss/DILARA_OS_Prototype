@@ -285,7 +285,7 @@ class DilaraApp:
         self.root.after(250, self._restore_layout)
 
     def _build_shell(self):
-        header = tk.Frame(self.root, bg="#0c131c", height=54)
+        header = tk.Frame(self.root, bg=BG, height=54)
         header.pack(fill="x")
         header.pack_propagate(False)
         tk.Label(header, text="DILARA", bg="#0c131c", fg=TEXT, font=("Segoe UI", 17, "bold")).pack(side="left", padx=(20, 8))
@@ -296,7 +296,7 @@ class DilaraApp:
         self.root.after(1000, self._tick_clock)
         main = tk.Frame(self.root, bg=BG)
         main.pack(fill="both", expand=True)
-        self.sidebar = tk.Frame(main, bg="#0d141d", width=205)
+        self.sidebar = tk.Frame(main, bg=BG, width=205)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
         tk.Label(self.sidebar, text="WORKSPACES", bg="#0d141d", fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(20, 10))
@@ -1453,7 +1453,10 @@ class DilaraApp:
         folders = {f["key"]: f for f in store.folders()}
         hidden = store.hidden_modules()
         roots = [key for key, folder in folders.items() if folder.get("parent") is None]
-        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + ["HUB"] + roots
+        core = [key for key in roots if folders[key]["title"].casefold() == "core"]
+        other_roots = [key for key in roots if key not in core]
+        modules = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden]
+        default = core + ["HUB"] + modules + other_roots
         return folders, default
 
     def _popup_menu(self, items, event):
