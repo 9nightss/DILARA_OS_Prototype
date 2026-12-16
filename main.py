@@ -149,7 +149,7 @@ class DesktopWindow:
         if self.key == "STACK":
             self.app.build_stacked_workspace(self)
             return
-        if self.key in RESOURCE_KEYS | {"D-ARCADE", "D-LLM", "D-TERMINAL", "CHAOS", "BROWSER", "FILES", "NOTEPAD"}:
+        if self.key in RESOURCE_KEYS | {"D-ARCADE", "D-LLM", "D-TERMINAL", "BROWSER", "FILES", "NOTEPAD"}:
             self.app.build_workspace(self)
             return
         tk.Label(self.body, text=self.key, bg=PANEL, fg=ACCENT, font=("Segoe UI", 22, "bold")).pack(anchor="w")
@@ -1044,9 +1044,10 @@ class DilaraApp:
         url = tk.Entry(body, bg="#0a1119", fg=TEXT, insertbackground=TEXT, relief="flat")
         url.pack(fill="x", pady=(3, 8), ipady=5)
         list_frame = tk.Frame(body, bg=PANEL); list_frame.pack(fill="both", expand=True)
-        columns = ("country", "label", "url")
-        tree = ttk.Treeview(list_frame, columns=columns, show="headings", height=7)
-        for col, title, width in [("country", "COUNTRY", 100), ("label", "LOCATION / NAME", 150), ("url", "ADDRESS", 260)]:
+        columns = ("label", "url")
+        tree = ttk.Treeview(list_frame, columns=columns, show="tree headings", height=7)
+        tree.heading("#0", text="COUNTRY / REGION"); tree.column("#0", width=125, anchor="w")
+        for col, title, width in [("label", "LOCATION / NAME", 170), ("url", "ADDRESS", 250)]:
             tree.heading(col, text=title); tree.column(col, width=width, anchor="w")
         tree.pack(side="left", fill="both", expand=True)
         scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=tree.yview); scrollbar.pack(side="right", fill="y")
@@ -1061,7 +1062,15 @@ class DilaraApp:
         items = read_items()
         def refresh():
             tree.delete(*tree.get_children())
-            for i, item in enumerate(items): tree.insert("", "end", iid=str(i), values=(item.get("country", ""), item.get("label", ""), item.get("url", "")))
+            country_nodes = {}
+            for i, item in enumerate(items):
+                country = (item.get("country") or "Global").strip() or "Global"
+                if country not in country_nodes:
+                    node_id = f"country-{len(country_nodes)}"
+                    country_nodes[country] = node_id
+                    tree.insert("", "end", iid=node_id, text=country.upper(), values=("", ""), open=True)
+                tree.insert(country_nodes[country], "end", iid=f"entry-{i}", text="",
+                            values=(item.get("label", ""), item.get("url", "")))
         def save():
             store_path.parent.mkdir(parents=True, exist_ok=True)
             store_path.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1076,15 +1085,17 @@ class DilaraApp:
         def remove_item():
             selected = tree.selection()
             if not selected: return
-            idx = int(selected[0])
+            iid = selected[0]
+            if not iid.startswith("entry-"): return
+            idx = int(iid.split("-", 1)[1])
             if 0 <= idx < len(items): items.pop(idx); save(); refresh(); self._refresh_hub_overview()
         actions = tk.Frame(body, bg=PANEL); actions.pack(fill="x", pady=(8, 0))
         tk.Button(actions, text="Add entry", command=add_item, bg=ACCENT, fg="#071014", relief="flat", padx=10).pack(side="left")
         tk.Button(actions, text="Remove selected", command=remove_item, bg=PANEL_2, fg=TEXT, relief="flat", padx=10).pack(side="left", padx=6)
         def open_selected(_event=None):
-            sel=tree.selection()
-            if not sel: return
-            item=items[int(sel[0])]
+            sel = tree.selection()
+            if not sel or not sel[0].startswith("entry-"): return
+            item = items[int(sel[0].split("-", 1)[1])]
             self._open_resource_url(item["url"], key)
         tree.bind("<Double-1>", open_selected)
         tk.Label(body, text="Double-click an entry to open it. EYE launches streams in the system handler; this first pass does not decode/embed video.", bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=490, justify="left").pack(anchor="w", pady=(5, 0))
