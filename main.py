@@ -40,15 +40,15 @@ STATE_FILE = CONFIG_DIR / "desktop_state.json"
 USER_STORE_FILE = CONFIG_DIR / "users.json"
 
 
-BG = "#090d13"
-PANEL = "#111923"
-PANEL_2 = "#172330"
-BORDER = "#2b3b4c"
-TEXT = "#e4edf5"
-MUTED = "#8fa2b5"
-ACCENT = "#4ed6c5"
-ACCENT_2 = "#d17dff"
-WARN = "#f0b56a"
+BG = "#0C0C0C"
+PANEL = "#12282D"
+PANEL_2 = "#172F34"
+BORDER = "#3A4649"
+TEXT = "#CEE2D9"
+MUTED = "#7F9296"
+ACCENT = "#58B2C3"
+ACCENT_2 = "#F8FFBB"
+WARN = "#FB593E"
 
 
 def _format_file_size(size: int) -> str:
@@ -365,28 +365,116 @@ class DilaraApp:
                 window.frame.lift()
 
     def _build_hub_overview(self):
-        """Persistent hub overview: live directory snippets and quick workspace access."""
+        """Atlas-inspired three-zone hub: radial module selector, context panel and live directories."""
         frame = tk.Frame(self.desktop, bg=BG)
-        frame.place(relx=0.045, rely=0.055, relwidth=0.91, relheight=0.88)
+        frame.place(relx=0.035, rely=0.035, relwidth=0.93, relheight=0.92)
         self.hub_overview = frame
-        top = tk.Frame(frame, bg=BG)
-        top.pack(fill="x", pady=(4, 16))
-        tk.Label(top, text="DILARA // CORE HUB", bg=BG, fg=ACCENT,
-                 font=("Consolas", 17, "bold")).pack(anchor="w")
-        tk.Label(top, text="RESOURCE OVERVIEW  /  LOCAL SESSION", bg=BG, fg=MUTED,
-                 font=("Consolas", 8)).pack(anchor="w", pady=(3, 0))
-        cards = tk.Frame(frame, bg=BG)
+
+        heading = tk.Frame(frame, bg=BG)
+        heading.pack(fill="x", pady=(2, 10))
+        tk.Label(heading, text="DILARA  /  DESKTOP ENVIRONMENT", bg=BG, fg=TEXT,
+                 font=("Consolas", 16, "bold")).pack(side="left")
+        tk.Label(heading, text="CORE HUB  •  LOCAL SESSION", bg=BG, fg=ACCENT,
+                 font=("Consolas", 8)).pack(side="right", pady=(8, 0))
+
+        body = tk.Frame(frame, bg=BG)
+        body.pack(fill="both", expand=True)
+        selector = tk.Frame(body, bg=BG)
+        selector.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        details = tk.Frame(body, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, width=250)
+        details.pack(side="right", fill="y")
+        details.pack_propagate(False)
+
+        tk.Label(selector, text="MODULE ATLAS", bg=BG, fg=MUTED,
+                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(2, 5))
+        atlas = tk.Canvas(selector, bg=BG, highlightthickness=0, height=360)
+        atlas.pack(fill="both", expand=True)
+
+        modules = [
+            ("DSPACE LIST", "DSPACE", "Country-based research, repositories and resource links."),
+            ("FTP LIST", "FTP", "Country-based FTP and remote-resource directory."),
+            ("THE EYE", "THE EYE", "Camera registry and stream launch workspace."),
+            ("D-ARCADE", "D-ARCADE", "Chess, Lightcycle, Tetris, Maze and Tic-tac-toe."),
+            ("D-LLM", "D-LLM", "Custom local assistant and utility fallback."),
+            ("BROWSER", "BROWSER", "Dedicated-profile web workspace."),
+            ("D-TERMINAL", "D-TERMINAL", "Standard PowerShell with explicit administrator elevation."),
+            ("NOTEPAD", "NOTEPAD", "Lightweight UTF-8 text editor."),
+            ("KOD8", "KOD8", "Preserved CL1–CL8 cryptographic workspace."),
+        ]
+        selected = {"key": "DSPACE LIST"}
+        info_title = tk.Label(details, text="DSPACE", bg=PANEL, fg=ACCENT,
+                              font=("Consolas", 17, "bold"), anchor="w")
+        info_title.pack(fill="x", padx=15, pady=(18, 4))
+        info_kind = tk.Label(details, text="RESOURCE DIRECTORY", bg=PANEL, fg=MUTED,
+                             font=("Consolas", 8), anchor="w")
+        info_kind.pack(fill="x", padx=15)
+        tk.Frame(details, bg=BORDER, height=1).pack(fill="x", padx=15, pady=12)
+        info_desc = tk.Label(details, text="", bg=PANEL, fg=TEXT, font=("Segoe UI", 9),
+                             wraplength=215, justify="left", anchor="nw")
+        info_desc.pack(fill="x", padx=15)
+        status = tk.Label(details, text="STATE  /  READY", bg=PANEL, fg=ACCENT,
+                          font=("Consolas", 8), anchor="w")
+        status.pack(fill="x", padx=15, pady=(14, 5))
+        open_button = tk.Button(details, text="OPEN WORKSPACE  →", bg=ACCENT, fg="#0C0C0C",
+                                activebackground="#79C9D5", relief="flat", padx=10, pady=8,
+                                font=("Consolas", 8, "bold"), cursor="hand2")
+        open_button.pack(fill="x", padx=15, pady=(5, 8))
+
+        def select_module(key):
+            item = next((entry for entry in modules if entry[0] == key), modules[0])
+            selected["key"] = item[0]
+            info_title.configure(text=item[1])
+            info_kind.configure(text="RESOURCE DIRECTORY" if item[0] in RESOURCE_KEYS else "DILARA WORKSPACE")
+            info_desc.configure(text=item[2])
+            status.configure(text="STATE  /  READY" if item[0] not in RESOURCE_KEYS else "STATE  /  REGISTRY LINKED")
+            open_button.configure(command=lambda k=item[0]: self.open_module(k))
+            draw_atlas()
+
+        def draw_atlas(_event=None):
+            atlas.delete("all")
+            w, h = max(300, atlas.winfo_width()), max(280, atlas.winfo_height())
+            cx, cy = w * 0.5, h * 0.49
+            radius = min(w * 0.34, h * 0.37)
+            atlas.create_oval(cx-radius, cy-radius, cx+radius, cy+radius,
+                              outline=BORDER, width=1)
+            atlas.create_oval(cx-radius*0.76, cy-radius*0.76, cx+radius*0.76, cy+radius*0.76,
+                              outline="#282F32", width=1, dash=(3, 5))
+            atlas.create_oval(cx-62, cy-62, cx+62, cy+62, fill=PANEL, outline=ACCENT, width=2)
+            atlas.create_text(cx, cy-8, text="DILARA", fill=TEXT, font=("Consolas", 13, "bold"))
+            atlas.create_text(cx, cy+13, text="CORE", fill=ACCENT, font=("Consolas", 8))
+            for idx, item in enumerate(modules):
+                angle = (-math.pi/2) + (2*math.pi*idx/len(modules))
+                x, y = cx + math.cos(angle)*radius, cy + math.sin(angle)*radius
+                active = item[0] == selected["key"]
+                r = 36 if active else 29
+                atlas.create_oval(x-r, y-r, x+r, y+r, fill="#183940" if active else PANEL,
+                                  outline=ACCENT if active else BORDER, width=2 if active else 1,
+                                  tags=("node", "node-"+item[0]))
+                atlas.create_text(x, y, text=item[1], fill=TEXT if active else MUTED,
+                                  font=("Consolas", 7 if len(item[1]) > 7 else 8, "bold" if active else "normal"),
+                                  tags=("node", "node-"+item[0]))
+                atlas.tag_bind("node-"+item[0], "<Button-1>", lambda _e, k=item[0]: select_module(k))
+            atlas.create_text(10, h-8, anchor="sw", text="SELECT A NODE  /  OPEN ITS WORKSPACE",
+                              fill=MUTED, font=("Consolas", 7))
+
+        atlas.bind("<Configure>", draw_atlas)
+        select_module("DSPACE LIST")
+
+        resources = tk.Frame(frame, bg=BG)
+        resources.pack(fill="x", pady=(10, 0))
+        tk.Label(resources, text="LIVE RESOURCE REGISTRIES", bg=BG, fg=MUTED,
+                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(0, 5))
+        cards = tk.Frame(resources, bg=BG)
         cards.pack(fill="x")
         definitions = [
-            ("DSPACE LIST", "DSPACE", "dspace_resources.json", "RESEARCH & REPOSITORIES"),
-            ("FTP LIST", "FTP", "ftp_resources.json", "REMOTE RESOURCE DIRECTORY"),
-            ("THE EYE", "THE EYE", "cameras.json", "CAMERA & STREAM DIRECTORY"),
+            ("DSPACE LIST", "DSPACE", "dspace_resources.json"),
+            ("FTP LIST", "FTP", "ftp_resources.json"),
+            ("THE EYE", "THE EYE", "cameras.json"),
         ]
-        for key, title, filename, subtitle in definitions:
-            card = tk.Frame(cards, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=10)
-            card.pack(side="left", fill="both", expand=True, padx=(0, 9))
-            tk.Label(card, text=title, bg=PANEL, fg=ACCENT, font=("Consolas", 12, "bold")).pack(anchor="w")
-            tk.Label(card, text=subtitle, bg=PANEL, fg=MUTED, font=("Consolas", 7)).pack(anchor="w", pady=(2, 8))
+        for key, title, filename in definitions:
+            card = tk.Frame(cards, bg=PANEL, highlightbackground=BORDER, highlightthickness=1, padx=9, pady=7)
+            card.pack(side="left", fill="both", expand=True, padx=(0, 7))
+            tk.Label(card, text=title, bg=PANEL, fg=ACCENT, font=("Consolas", 9, "bold")).pack(anchor="w")
             path = self.user_dir / "resources" / filename
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
@@ -394,30 +482,36 @@ class DilaraApp:
             except (OSError, json.JSONDecodeError):
                 items = []
             if not items:
-                tk.Label(card, text="NO REGISTERED RESOURCES", bg=PANEL, fg=MUTED,
-                         font=("Consolas", 8)).pack(anchor="w", pady=(4, 10))
-            for item in items[:3]:
-                row = tk.Frame(card, bg=PANEL_2, padx=7, pady=5)
-                row.pack(fill="x", pady=2)
+                tk.Label(card, text="NO REGISTERED ENTRIES", bg=PANEL, fg=MUTED,
+                         font=("Consolas", 7)).pack(anchor="w", pady=(5, 3))
+            for item in items[:2]:
                 caption = f"{item.get('country', 'Global')}  /  {item.get('label', 'Unnamed')}"
-                tk.Label(row, text=caption[:42], bg=PANEL_2, fg=TEXT,
-                         font=("Segoe UI", 8), anchor="w").pack(fill="x")
-                tk.Button(row, text="OPEN ↗", command=lambda u=item.get("url", ""), k=key: self._open_resource_url(u, k),
-                          bg=PANEL_2, fg=ACCENT, activebackground=BORDER, relief="flat", bd=0,
-                          font=("Consolas", 7), anchor="w").pack(anchor="w")
-            tk.Button(card, text="OPEN DIRECTORY  →", command=lambda k=key: self.open_module(k),
-                      bg="#1b3038", fg=ACCENT, activebackground=BORDER, relief="flat",
-                      padx=9, pady=6, font=("Consolas", 8)).pack(anchor="w", pady=(9, 0))
-        quick = tk.Frame(frame, bg=BG)
-        quick.pack(fill="x", pady=(18, 0))
-        tk.Label(quick, text="WORKSPACES", bg=BG, fg=MUTED,
-                 font=("Consolas", 8, "bold")).pack(anchor="w", pady=(0, 7))
-        for key, label in (("D-ARCADE", "D-ARCADE"), ("D-LLM", "D-LLM"),
-                           ("BROWSER", "BROWSER"), ("D-TERMINAL", "TERMINAL"),
-                           ("NOTEPAD", "NOTEPAD"), ("KOD8", "KOD8")):
-            tk.Button(quick, text=label, command=lambda k=key: self.open_module(k),
-                      bg=PANEL, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
-                      relief="flat", padx=12, pady=8, font=("Consolas", 8)).pack(side="left", padx=(0, 7))
+                tk.Label(card, text=caption[:38], bg=PANEL, fg=TEXT,
+                         font=("Segoe UI", 8), anchor="w").pack(anchor="w", pady=1)
+            tk.Button(card, text=f"OPEN {title}  ↗", command=lambda k=key: self.open_module(k),
+                      bg=PANEL, fg=ACCENT, activebackground=PANEL_2, relief="flat",
+                      font=("Consolas", 7), anchor="w").pack(anchor="w", pady=(4, 0))
+
+        command_row = tk.Frame(frame, bg=BG)
+        command_row.pack(fill="x", pady=(8, 0))
+        tk.Label(command_row, text="dilara>", bg=BG, fg=ACCENT, font=("Consolas", 9, "bold")).pack(side="left")
+        command = tk.Entry(command_row, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                           relief="flat", font=("Consolas", 9))
+        command.pack(side="left", fill="x", expand=True, padx=(7, 0), ipady=5)
+        command.insert(0, "type a workspace name and press Enter")
+        command.bind("<FocusIn>", lambda _e: command.delete(0, "end") if command.get().startswith("type a workspace") else None)
+        def run_command(_event=None):
+            value = command.get().strip().casefold()
+            match = next((x for x in modules if value in {x[0].casefold(), x[1].casefold()}), None)
+            if match:
+                self.open_module(match[0])
+                command.delete(0, "end")
+            else:
+                command.configure(fg=WARN)
+                self.root.after(900, lambda: command.configure(fg=TEXT) if command.winfo_exists() else None)
+            return "break"
+        command.bind("<Return>", run_command)
+
 
     def _create_wallpaper_surface(self):
         """Create a static blank-color desktop surface; animation is opt-in via a chosen GIF."""
@@ -1352,11 +1446,12 @@ class DilaraApp:
         self._render_sidebar_tree()
 
     def _sidebar_layout(self):
-        """(user folders by key, default top-level key order). Modules inside a user folder leave the top level."""
+        """Return folder metadata and visible root keys; nested folders remain under their parent."""
         store = self._folder_store()
         folders = {f["key"]: f for f in store.folders()}
         hidden = store.hidden_modules()
-        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + list(folders)
+        roots = [key for key, folder in folders.items() if folder.get("parent") is None]
+        default = [k for k, _s, _d in MODULES if k not in {"STACK", "FILES"} and k not in hidden] + roots
         return folders, default
 
     def _popup_menu(self, items, event):
@@ -1375,64 +1470,74 @@ class DilaraApp:
         inner = self.__dict__.get("sidebar_inner")
         if inner is None:
             return
-        bg = "#0d141d"
+        bg = "#0C0C0C"
         store = self._folder_store()
         folders, default = self._sidebar_layout()
         for child in inner.winfo_children():
             child.destroy()
 
-        def clip(text, limit=20):
-            return text if len(text) <= limit else text[:limit - 1] + "…"
+        def clip(value, limit=20):
+            return value if len(value) <= limit else value[:limit - 1] + "…"
 
         def toggle(key, expanded):
             store.set_expanded(key, not expanded)
             self._render_sidebar_tree()
 
+        children = {}
+        for folder in folders.values():
+            children.setdefault(folder.get("parent"), []).append(folder["key"])
+
+        def render_folder(key, depth=0):
+            folder = folders[key]
+            title = folder["title"]
+            expanded = store.is_expanded(key, default=True)
+            head = tk.Frame(inner, bg=bg); head.pack(fill="x", padx=(6 + depth*12, 6), pady=1)
+            header = tk.Button(head, text=f"{'▾' if expanded else '▸'}  ▣  {clip(title, 17)}",
+                               command=lambda k=key, x=expanded: toggle(k, x), bg=bg,
+                               fg=ACCENT if expanded else TEXT, activebackground=PANEL_2,
+                               activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                               padx=8, pady=7, font=("Consolas", 8), cursor="hand2")
+            header.pack(fill="x", expand=True)
+            header.bind("<Button-3>", lambda ev, k=key: self._sidebar_folder_menu(k, ev))
+            if not expanded:
+                return
+            for entry in store.entries(key):
+                missing = store.status(entry) == "missing"
+                row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24 + depth*12, 6))
+                entry_name = MODULE_DISPLAY_NAMES.get(entry.get("target"), entry["name"]) if entry.get("kind") == "module" else entry["name"]
+                item = tk.Button(row, text=("! " if missing else "· ") + clip(entry_name, 21),
+                                 command=lambda k=key, e=entry: self.launch_folder_entry(k, e),
+                                 bg=bg, fg=WARN if missing else MUTED, activebackground=PANEL_2,
+                                 activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
+                                 padx=8, pady=4, font=("Segoe UI", 8), cursor="hand2")
+                item.pack(fill="x")
+                item.bind("<Button-3>", lambda ev, k=key, e=entry: self._sidebar_entry_menu(k, e, ev))
+            for child_key in children.get(key, []):
+                render_folder(child_key, depth+1)
+            add_row = tk.Frame(inner, bg=bg); add_row.pack(fill="x", padx=(24 + depth*12, 6))
+            tk.Button(add_row, text="+ Add app / link", command=lambda k=key, t=title: self._open_add_app_dialog(k, self._notify_folders_changed, t),
+                      bg=bg, fg=MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
+                      relief="flat", bd=0, anchor="w", padx=8, pady=4,
+                      font=("Segoe UI", 7), cursor="hand2").pack(fill="x")
+
         for key in store.order(default):
-            if key in folders or key in CONTAINER_KEYS:
-                is_user = key in folders
-                title = folders[key]["title"] if is_user else key
-                expanded = store.is_expanded(key, default=is_user)
-                head = tk.Frame(inner, bg=bg); head.pack(fill="x", padx=6, pady=1)
-                header = tk.Button(head, text=f"{'▾' if expanded else '▸'}  ◈  {clip(title, 16)}",
-                                   command=lambda k=key, x=expanded: toggle(k, x), bg=bg, fg=ACCENT if expanded else TEXT,
-                                   activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                                   padx=10, pady=8, font=("Segoe UI", 9), cursor="hand2")
-                header.pack(side="left", fill="x", expand=True)
-                header.bind("<Button-3>", lambda ev, k=key: self._sidebar_folder_menu(k, ev))
-                if not is_user:
-                    tk.Button(head, text="↗", command=lambda k=key: self.open_module(k), bg=bg, fg=MUTED,
-                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, width=2,
-                              cursor="hand2").pack(side="right")
-                if expanded:
-                    for entry in store.entries(key):
-                        missing = store.status(entry) == "missing"
-                        row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24, 6))
-                        entry_name = MODULE_DISPLAY_NAMES.get(entry.get("target"), entry["name"]) if entry.get("kind") == "module" else entry["name"]
-                        item = tk.Button(row, text=("⚠ " if missing else "· ") + clip(entry_name),
-                                         command=lambda k=key, e=entry: self.launch_folder_entry(k, e), bg=bg,
-                                         fg=WARN if missing else MUTED, activebackground=PANEL_2, activeforeground=ACCENT,
-                                         relief="flat", bd=0, anchor="w", padx=8, pady=5, font=("Segoe UI", 9), cursor="hand2")
-                        item.pack(fill="x")
-                        item.bind("<Button-3>", lambda ev, k=key, e=entry: self._sidebar_entry_menu(k, e, ev))
-                    row = tk.Frame(inner, bg=bg); row.pack(fill="x", padx=(24, 6))
-                    tk.Button(row, text="+  Add app", command=lambda k=key, t=title: self._open_add_app_dialog(k, self._notify_folders_changed, t),
-                              bg=bg, fg=MUTED, activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
-                              anchor="w", padx=8, pady=4, font=("Segoe UI", 8), cursor="hand2").pack(fill="x")
+            if key in folders:
+                render_folder(key)
             else:
-                button = tk.Button(inner, text=f"◈  {key}", command=lambda k=key: self.open_module(k), bg=bg, fg=TEXT,
-                                   activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                                   padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
+                button = tk.Button(inner, text=f"◈  {key}", command=lambda k=key: self.open_module(k),
+                                   bg=bg, fg=TEXT, activebackground=PANEL_2, activeforeground=ACCENT,
+                                   relief="flat", bd=0, anchor="w", padx=14, pady=7,
+                                   font=("Consolas", 8), cursor="hand2")
                 button.pack(fill="x", padx=6, pady=1)
                 button.bind("<Button-3>", lambda ev, k=key: self._sidebar_module_menu(k, ev))
         if self.user.get("role") == "admin":
             admin = tk.Button(inner, text="◈  APPS & USERS", command=self.open_apps_users, bg=bg, fg=ACCENT_2,
-                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w",
-                              padx=16, pady=8, font=("Segoe UI", 9), cursor="hand2")
+                              activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
+                              anchor="w", padx=14, pady=8, font=("Consolas", 8), cursor="hand2")
             admin.pack(fill="x", padx=6, pady=(10, 1))
-        tk.Button(inner, text="+  New folder", command=self._new_sidebar_folder, bg=bg, fg=MUTED,
-                  activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0, anchor="w", padx=16, pady=8,
-                  font=("Segoe UI", 8), cursor="hand2").pack(fill="x", padx=6, pady=(8, 0))
+        tk.Button(inner, text="+  NEW FOLDER", command=self._new_sidebar_folder, bg=bg, fg=MUTED,
+                  activebackground=PANEL_2, activeforeground=ACCENT, relief="flat", bd=0,
+                  anchor="w", padx=14, pady=8, font=("Consolas", 8), cursor="hand2").pack(fill="x", padx=6, pady=(8, 0))
         canvas = self.__dict__.get("_sidebar_canvas")
         if canvas is not None:
             def on_wheel(event):
@@ -1470,15 +1575,14 @@ class DilaraApp:
     def _sidebar_folder_menu(self, key, event):
         folders, _default = self._sidebar_layout()
         title = folders[key]["title"] if key in folders else key
-        items = []
-        if key not in folders:
-            items.append(("Open window", lambda: self.open_module(key)))
-        items.append(("Add app…", lambda: self._open_add_app_dialog(key, self._notify_folders_changed, title)))
+        items = [("Add app / link…", lambda: self._open_add_app_dialog(key, self._notify_folders_changed, title)),
+                 ("New subfolder…", lambda: self._new_sidebar_folder(parent=key))]
         if key in folders:
             items.append(("Rename…", lambda: self._rename_sidebar_folder(key)))
-        items += [(None, None), ("Move up", lambda: self._sidebar_move(key, -1)), ("Move down", lambda: self._sidebar_move(key, 1))]
+        items += [(None, None), ("Move up", lambda: self._sidebar_move(key, -1)),
+                  ("Move down", lambda: self._sidebar_move(key, 1))]
         if key in folders:
-            items += [(None, None), ("Delete folder…", lambda: self._delete_sidebar_folder(key))]
+            items += [(None, None), ("Delete folder tree…", lambda: self._delete_sidebar_folder(key))]
         self._popup_menu(items, event)
 
     def _sidebar_entry_menu(self, container, entry, event):
@@ -1497,16 +1601,16 @@ class DilaraApp:
     def _reserved_folder_names(self):
         return {k for k, _s, _d in MODULES}
 
-    def _new_sidebar_folder(self):
+    def _new_sidebar_folder(self, parent=None):
         title = simpledialog.askstring("New folder", "Folder name:", parent=self.root)
         if title is None:
             return
         try:
-            self._folder_store().create_folder(title, self._reserved_folder_names())
+            self._folder_store().create_folder(title, self._reserved_folder_names(), parent=parent)
         except AppFolderError as exc:
             messagebox.showerror("New folder", str(exc), parent=self.root); return
         self._record_activity("sidebar_folder_created", "SYSTEM")
-        self._render_sidebar_tree()
+        self._notify_folders_changed()
 
     def _rename_sidebar_folder(self, key):
         folders, _default = self._sidebar_layout()
